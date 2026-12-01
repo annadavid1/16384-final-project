@@ -47,10 +47,10 @@ def ikDiff(robot, kinematics, d):
         time.sleep(wait)
     robot.set_joint_targets(robot.joint_values) # sets velocity to 0
 
-def ik(robot, kinematics, target_pos, target_rot):
+def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
     epsilon_pos = 0.1
     epsilon_rot = 0.01
-    curr = robot.joint_values
+    curr = start_joints if start_joints else robot.joint_values
     lr = 0.01
     limits = robot.joint_limits
     for _ in range(10000):
@@ -222,6 +222,10 @@ def tip_movements(robot):
     robot.set_joint_targets(horzJoints, wait=True)
     # time.sleep(5) # I dont think this is needed since wait=True but untested without
 
+def ikTip(color, Teetp, robot, kinematics, target_pos, target_rot, start_joints=None):
+    # back off tip then call ik
+    pass
+
 def writePlane(detector, color):
     c = np.empty((0,3))
     for i in range(0,10,1):
@@ -241,6 +245,36 @@ def writePlane(detector, color):
     print("Plane equation: ", n, " * x = ",-d)
     print("Normal is: ", n, "d is ", -d*100, "mm")
     input("press enter to end plane")
+
+def lerp(q0, p1):
+    step = 1 # mm
+    p0, rot = fk(q0, kinematics)
+    diff = p1 - p0
+    steps = int(np.linalg.norm(diff) / step)
+    trajectory = [q0]
+    prev = q0
+    for i in range(1, steps-1):
+        qnew = ikTip(robot, kinematics, prev+step*i, rot, start_joints=prev)
+        trajectory.append(qnew)
+        prev = qnew
+    qnew = ikTip(robot, kinematics, p1, rot, start_joints=prev)
+    trajectory.append(qnew)
+    return trajectory
+
+def slerp(q0, normal_angle, polar_angle):
+    # get quaternion for current config
+    # get quaternion for final config
+    # iterate through steps and use ikTip
+    pass
+
+def stab():
+    pass
+
+def parry():
+    pass
+
+def flourish():
+    pass
 
 with Robot() as robot:
     if isinstance(robot, RealXArm7):
