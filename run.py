@@ -222,9 +222,17 @@ def tip_movements(robot):
     robot.set_joint_targets(horzJoints, wait=True)
     # time.sleep(5) # I dont think this is needed since wait=True but untested without
 
-def ikTip(color, Teetp, robot, kinematics, target_pos, target_rot, start_joints=None):
+def ikTip(Ttpee, robot, kinematics, target_pos, target_rot, start_joints=None):
     # back off tip then call ik
-    pass
+    # idk if this is right charlotte see if this makes sense
+    target = np.eye(4)
+    target[:3,:3] = target_rot
+    target[:3,3] = target_pos
+    ee = target @ Ttpee # is this the right order?
+    ee_pos = ee[:3,3]
+    ee_rot = ee[:3,:3]
+    joints = ik(robot, kinematics, ee_pos, ee_rot, start_joints)
+    return joints
 
 def writePlane(detector, color):
     c = np.empty((0,3))
@@ -247,6 +255,7 @@ def writePlane(detector, color):
     input("press enter to end plane")
 
 def lerp(q0, p1):
+    # call this using points on plane
     step = 1 # mm
     p0, rot = fk(q0, kinematics)
     diff = p1 - p0
@@ -262,19 +271,67 @@ def lerp(q0, p1):
     return trajectory
 
 def slerp(q0, normal_angle, polar_angle):
-    # get quaternion for current config
-    # get quaternion for final config
-    # iterate through steps and use ikTip
+    # TODO: get quaternion for current config
+    # TODO: get quaternion for final config
+    # TODO: iterate through steps and use ikTip
     pass
 
 def stab():
+    # TODO: get current tip z-axis
+    # LERP or inverse differential kinematics to follow it???
     pass
 
 def parry():
-    pass
+    # TODO: get pose of TA lightsaber
+    # TODO: identify ee position to block using center of TA lightsaber and tip transfrom to move center of our lightsaber to theirs
+    # TODO: run ik to get joint config
+    robot.set_joint_targets(joints)
 
 def flourish():
+    # TODO
     pass
+
+def final_demo():
+    # pick up lightsaber
+    grasp_lightsaber()
+
+    # Get tip transform
+    color = input('enter robot lightsaber color: ').strip()
+    Teetp = tipFrame(color, kinematics)
+    Ttpee = np.linalg.inv(Teetp)
+
+    # get plane
+    color = input('enter TA lightsaber color: ').strip()
+    plane = writePlane(detector, color) # abigail this function needs to return the plane somehow idk how the plane works
+
+    # Linear interpolation
+    input('hit enter to run linear interpolation')
+    # TODO: choose 2 points on plane, rotation for both is the normal of the plane - abigail?
+    joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
+    robot.set_joint_targets(joints, wait=True)
+    trajectory = lerp(robot.get_joint_values, target_pos2)
+    # TODO: follow trajectory with trapezoidal velocity profile
+    # TODO: follow reverse trajectory with trapezoidal velocity profile
+
+    # SLERP
+    input('hit enter to run SLERP')
+    # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
+    trajectory = slerp(robot.get_joint_values, np.pi/3, np.pi/4)
+    # TODO: follow trajectory with trapezoidal velocity profile
+
+    # Stab
+    # use current position/rotation to start
+    input('hit enter to run stab')
+    stab()
+
+    # Parry
+    input('move TA lightsaber, then hit enter to parry')
+    parry()
+
+    # Flourish
+    input('hit enter to run sword flourish')
+    flourish()
+
 
 with Robot() as robot:
     if isinstance(robot, RealXArm7):
@@ -286,7 +343,8 @@ with Robot() as robot:
         "    'grasp': run grasp sequence\n" \
         "    'ik': run ik positions\n" \
         "    'tip': run tip movements\n" \
-        "    'plane': run write plane\n"
+        "    'plane': run write plane\n" \
+        "    'final': run the final demo sequence\n"
         "MODE: ").strip()
         if mode == 'plane':
             color = input('enter lightsaber color: ').strip()
@@ -299,6 +357,8 @@ with Robot() as robot:
             xyz_translation()
         elif mode == "grasp":
             grasp_lightsaber()
+        elif mode == "final":
+            final_demo()
         else:
             print("No valid mode selected. Exiting")
             break
