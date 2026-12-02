@@ -10,6 +10,7 @@ robot = None
 MAX_V = 15 # mm/s
 MAX_W = np.pi/8 # rad/s
 
+
 def matrix_to_axis_angle(rot):
     theta = np.acos(min(max((rot[0,0]+rot[1,1]+rot[2,2]-1)/2, -1), 1))
     if theta == 0 or theta == np.pi:
@@ -253,6 +254,22 @@ def writePlane(detector, color):
     print("Plane equation: ", n, " * x = ",-d)
     print("Normal is: ", n, "d is ", -d*100, "mm")
     input("press enter to end plane")
+    return plane, centeroid
+
+def pointsInPlane(plane):
+    dis = .3
+    point1 = np.empty((0,3))
+    point2 = np.empty((0,3))
+    curDis = 0
+    step = 0
+    while curDis < dis:
+        step+= .1
+        point1 = plane[0] * step + plane[1]*step + plane[2] *step+ plane[3]
+        point2 = plane[0]*-step+plane[1]*-step+plane[2]*-step+plane[3]
+        curDis = np.sqrt((point1[0]**2 + point1[1]**2 + point1[2]**2 + point1[3]**2) - (point2[0]**2 + point2[1]**2 + point2[2]**2 + point2[3]**2))
+    return point1, point2
+    
+
 
 def lerp(q0, p1):
     # call this using points on plane
@@ -283,6 +300,8 @@ def stab():
 
 def parry():
     # TODO: get pose of TA lightsaber
+    
+
     # TODO: identify ee position to block using center of TA lightsaber and tip transfrom to move center of our lightsaber to theirs
     # TODO: run ik to get joint config
     robot.set_joint_targets(joints)
@@ -302,11 +321,13 @@ def final_demo():
 
     # get plane
     color = input('enter TA lightsaber color: ').strip()
-    plane = writePlane(detector, color) # abigail this function needs to return the plane somehow idk how the plane works
-
+    plane, centroid = writePlane(detector, color) # abigail this function needs to return the plane somehow idk how the plane works
+    
     # Linear interpolation
     input('hit enter to run linear interpolation')
     # TODO: choose 2 points on plane, rotation for both is the normal of the plane - abigail?
+    target_pos1, target_pos2 = pointsInPlane(plane)
+    target_rot = plane[:3]
     joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
     robot.set_joint_targets(joints, wait=True)
     trajectory = lerp(robot.get_joint_values, target_pos2)
