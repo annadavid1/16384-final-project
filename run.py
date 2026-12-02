@@ -301,13 +301,16 @@ def stab():
     # LERP or inverse differential kinematics to follow it???
     pass
 
-def parry(TAcolor, color, detector):
+def parry(TAcolor, color, detector, robot, kinematics, start_joints = None):
     # TODO: get pose of TA lightsaber
     poseTA = poseOfLightsaber(detector, TAcolor)
     poseLightsaber = poseOfLightsaber(detector, color)
+    lightsaberFrames = detector.query(color)
     # TODO: identify ee position to block using center of TA lightsaber and tip transfrom to move center of our lightsaber to theirs
-    
+    pos, rot = fk(robot.joint_values, kinematics)
+    ee = pos +(poseTA-poseLightsaber)
     # TODO: run ik to get joint config
+    joints = ik(robot,kinematics, ee, rot, start_joints)
     robot.set_joint_targets(joints)
 
 def flourish():
@@ -315,6 +318,7 @@ def flourish():
     pass
 
 def final_demo():
+    detector = LightsaberDetector()
     # pick up lightsaber
     grasp_lightsaber()
 
@@ -351,7 +355,7 @@ def final_demo():
 
     # Parry
     input('move TA lightsaber, then hit enter to parry')
-    parry()
+    parry(TAcolor,color,detector, robot, kinematics,start_joints=None)
 
     # Flourish
     input('hit enter to run sword flourish')
