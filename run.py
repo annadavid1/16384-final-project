@@ -256,7 +256,7 @@ def writePlane(detector, color):
 
 def lerp(q0, p1):
     # call this using points on plane
-    step = 1 # mm
+    step = 1 #units: mm
     p0, rot = fk(q0, kinematics)
     diff = p1 - p0
     steps = int(np.linalg.norm(diff) / step)
@@ -269,6 +269,33 @@ def lerp(q0, p1):
     qnew = ikTip(robot, kinematics, p1, rot, start_joints=prev)
     trajectory.append(qnew)
     return trajectory
+
+def trapTraj(traj):
+    numPoints = len(traj)
+    third = numPoints / 3
+    minVel = 1 ##units?
+    maxVel = 5 #units??? if it breaks, change
+
+    increaseFactor = 1.1
+    decreaseFactor = 0.9
+    print("check if the velocity is reasonable we don't know units")
+        
+    increaseVel = minVel
+    decreaseVel = maxVel
+    
+    for i in range(0, numPoints):
+        if (i < third) & (increaseVel < maxVel):
+            robot.set_joint_targets(traj(i), increaseVel)
+        elif (i > 2*third) & (decreaseVel > 1):
+            robot.set_joint_targets(traj(i), decreaseVel)
+        elif(i > 2*third):
+            robot.set_joint_targets(traj(i),minVel)
+        else:
+            robot.set_joint_targets(traj(i), maxVel)
+        increaseVel = minVel * i * increaseFactor
+        decreaseVel = maxVel * i * decreaseFactor
+    return None
+
 
 def slerp(q0, normal_angle, polar_angle):
     # TODO: get quaternion for current config
