@@ -27,8 +27,13 @@ def matrix_to_quat(rot):
     return np.array([w, x, y, z])
 
 def axis_to_matrix(axis):
-    skew = np.array([[0, -axis[2], axis[1]],[axis[2], 0, -axis[0]],[-axis[1], axis[0], 0]])
-    return skew + skew @ skew
+    print(axis)
+    ez = np.array([0,0,1])
+    k = np.cross(ez, axis)/np.linalg.norm(np.cross(ez, axis))
+    skew = np.array([[0, -k[2], k[1]],[k[2], 0, -k[0]],[-k[1], k[0], 0]])
+    R = np.eye(3) + np.linalg.norm(np.cross(ez, axis)) * skew + (1-np.dot(ez, axis)) * (skew @ skew)
+    R = R @ np.array([[-1, 0, 0], [0, -1, 0], [0, 0, 1]])
+    return R
 
 def fk(joints, kinematics):
     last_frame = kinematics.forward_kinematics(joints)[:,:,-1]
@@ -135,7 +140,7 @@ def tipFrame(color, kinematics):
     #get lightsaber frames
     lsFrames = None
     while lsFrames is None:
-        lsFrames = detector.query(color)
+        lsFrames = detector.query(color) * 1000
 
     #use forward kinematics to get end effector frames
     p_ee, rot_ee = fk(robot.joint_values,kinematics)
@@ -170,7 +175,9 @@ def tipFrame(color, kinematics):
     T_base_tip[:3, 3] = tip
 
     # T_ee->tip = inv(T_base->ee) @ T_base->tip
-    return np.vstack((np.hstack((rot_ee.T, -rot_ee.T @ p_ee[:, np.newaxis])), np.array([[0,0,0,1]]))) @ T_base_tip
+    Teetp = np.vstack((np.hstack((rot_ee.T, -rot_ee.T @ p_ee[:, np.newaxis])), np.array([[0,0,0,1]]))) @ T_base_tip
+    print("Teetp", Teetp)
+    return Teetp
 
 def tip_movements(robot):
     color = None
@@ -243,6 +250,7 @@ def ikTip(Ttpee, robot, kinematics, target_pos, target_rot, start_joints=None):
     ee = target @ Ttpee # is this the right order?
     ee_pos = ee[:3,3]
     ee_rot = ee[:3,:3]
+    print("ee_pos", ee_pos)
     joints = ik(robot, kinematics, ee_pos, ee_rot, start_joints)
     return joints
 
@@ -262,30 +270,31 @@ def writePlane(detector, color):
     d= np.dot(n, centeroid)
     plane = np.append(n,-d)
     detector.draw_plane(plane)
+    plane *= 1000
     print("Plane equation: ", n, " * x = ",-d)
-    print("Normal is: ", n, "d is ", -d*100, "mm")
+    print("Normal is: ", n, "d is ", -d*1000, "mm")
     input("press enter to end plane")
     ZAxis = np.array([0,0,1])
-    vector1 = np.cross(plane[:3], ZAxis)
-    vector2 = np.cross(plane[:3], vector1)
-    return plane, centeroid, vector2/np.linalg.norm(vector2), vector1/np.linalg.norm(vector1)
+    normal = n/np.linalg.norm(n)
+    vector1 = np.cross(normal, ZAxis)
+    vector2 = np.cross(normal, vector1)
+    return plane, centeroid * 1000, normal, vector1, vector2
 
     
 def poseOfLightsaber(detector, color):
     c = np.empty((0,3))
-    for i in range(0,10,1):
+    for i in range(0,5,1):
         frames = None
         while frames is None:
             frames = detector.query(color)
         c=np.append(c, [frames[1]], axis=0)
         c=np.append(c, [frames[0]], axis=0)
-        time.sleep(.5)
     center = c
     centeroid = np.mean(center, axis=0)
     return centeroid
     
 
-def lerp(q0, p1):
+def lerp(Ttpee, q0, p1):
     # call this using points on plane
     step = 1 # mm
     p0, rot = fk(q0, kinematics)
@@ -294,10 +303,10 @@ def lerp(q0, p1):
     trajectory = [q0]
     prev = q0
     for i in range(1, steps-1):
-        qnew = ikTip(robot, kinematics, prev+step*i, rot, start_joints=prev)
+        qnew = ikTip(Ttpee, robot, kinematics, prev+step*i, rot, start_joints=prev)
         trajectory.append(qnew)
         prev = qnew
-    qnew = ikTip(robot, kinematics, p1, rot, start_joints=prev)
+    qnew = ikTip(Ttpee, robot, kinematics, p1, rot, start_joints=prev)
     trajectory.append(qnew)
     return trajectory
 
@@ -347,14 +356,18 @@ def stab():
 
 def parry(TAcolor, color, detector, robot, kinematics, start_joints = None):
     # TODO: get pose of TA lightsaber
-    poseTA = poseOfLightsaber(detector, TAcolor)
-    poseLightsaber = poseOfLightsaber(detector, color)
+    poseTA = poseOfLightsaber(detector, TAcolor) * 1000
+    poseLightsaber = poseOfLightsaber(detector, color) * 1000
     lightsaberFrames = detector.query(color)
     # TODO: identify ee position to block using center of TA lightsaber and tip transfrom to move center of our lightsaber to theirs
     pos, rot = fk(robot.joint_values, kinematics)
-    ee = pos +(poseTA-poseLightsaber)
+    ee = pos + (poseTA-poseLightsaber)
+    print("pose TA, ", poseTA)
+    print('pose robot ', poseLightsaber)
     # TODO: run ik to get joint config
     joints = ik(robot,kinematics, ee, rot, start_joints)
+    print(ee, joints)
+    print(robot.joint_values)
     robot.set_joint_targets(joints)
 
 def flourish():
@@ -362,7 +375,6 @@ def flourish():
     pass
 
 def final_demo():
-    detector = LightsaberDetector()
     # pick up lightsaber
     if input("Type 'g' to grasp, enter if already grasped ") == 'g':
         grasp_lightsaber()
@@ -371,36 +383,37 @@ def final_demo():
     color = input('enter robot lightsaber color: ').strip()
     Teetp = tipFrame(color, kinematics)
     Ttpee = np.linalg.inv(Teetp)
+    print("Ttpee", Ttpee)
 
     # get plane
     TAcolor = input('enter TA lightsaber color: ').strip()
-    plane, centroid, vector1, vector2 = writePlane(detector, color) # abigail this function needs to return the plane somehow idk how the plane works
-    normal = plane[:3] / np.linalg.norm(plane[:3])
+    plane, centroid, normal, vector1, vector2 = writePlane(detector, TAcolor) # abigail this function needs to return the plane somehow idk how the plane works
     
     # Linear interpolation
     input('hit enter to run linear interpolation')
     # TODO: choose 2 points on plane, rotation for both is the normal of the plane - abigail?
     target_pos1, target_pos2 = (centroid + 150*vector1), (centroid -150*vector2)
-    target_rot = axis_to_matrix(normal)
-    print(target_pos1, target_pos2)
+    target_rot = axis_to_matrix(-normal)
+    print("target_pos", target_pos1, target_pos2)
     joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
     robot.set_joint_targets(joints, wait=True)
-    trajectory = lerp(robot.get_joint_values, target_pos2)
+    input('hit enter to continue')
+    trajectory = lerp(Ttpee, robot.joint_values, target_pos2)
     # TODO: follow trajectory with trapezoidal velocity profile
     trapTraj(trajectory)
     # TODO: follow reverse trajectory with trapezoidal velocity profile
     trapTraj(trajectory[::-1])
 
     # SLERP
-    input('hit enter to run SLERP')
-    # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
-    trajectory = slerp(robot.get_joint_values, np.pi/3, np.pi/4)
-    # TODO: follow trajectory with trapezoidal velocity profile
+    # input('hit enter to run SLERP')
+    # # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
+    # trajectory = slerp(robot.get_joint_values, np.pi/3, np.pi/4)
+    # # TODO: follow trajectory with trapezoidal velocity profile
 
     # Stab
     # use current position/rotation to start
-    input('hit enter to run stab')
-    stab()
+    #input('hit enter to run stab')
+    #stab()
 
     # Parry
     input('move TA lightsaber, then hit enter to parry')
@@ -417,6 +430,8 @@ with Robot() as robot:
     robot.register_visualizer(detector)
     while True:
         mode = input("Select a mode:\n" \
+        "    'free': start free drive\n" \
+        "    'home': move to home pose\n" \
         "    'xyz': run translation sequence\n" \
         "    'grasp': run grasp sequence\n" \
         "    'ik': run ik positions\n" \
@@ -427,6 +442,12 @@ with Robot() as robot:
         if mode == 'plane':
             color = input('enter lightsaber color: ').strip()
             writePlane(detector, color)
+        elif mode == 'free':
+            robot.free_drive()
+            input('hit enter to end free drive')
+            robot.end_free_drive()
+        elif mode == 'home':
+            robot.set_joint_targets(np.array([0,0,0,0,0,0,0]))
         elif mode == "ik":
             run_ik_positions()
         elif mode == "tip":
