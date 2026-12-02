@@ -254,26 +254,29 @@ def writePlane(detector, color):
     print("Plane equation: ", n, " * x = ",-d)
     print("Normal is: ", n, "d is ", -d*100, "mm")
     input("press enter to end plane")
-    return plane, centeroid
+    ZAxis = np.array([0,0,1])
+    vector1 = np.cross(plane[:3], ZAxis)
+    vector2 = np.cross(plane[:3], vector1)
+    return plane, centeroid, vector2/np.linalg.norm(vector2), vector1/np.linalg.norm(vector1)
 
-def pointsInPlane(plane):
-    dis = .3
-    point1 = np.empty((0,3))
-    point2 = np.empty((0,3))
-    curDis = 0
-    step = 0
-    while curDis < dis:
-        step+= .1
-        point1 = plane[0] * step + plane[1]*step + plane[2] *step+ plane[3]
-        point2 = plane[0]*-step+plane[1]*-step+plane[2]*-step+plane[3]
-        curDis = np.sqrt((point1[0]**2 + point1[1]**2 + point1[2]**2 + point1[3]**2) - (point2[0]**2 + point2[1]**2 + point2[2]**2 + point2[3]**2))
-    return point1, point2
     
-
+def poseOfLightsaber(detector, color):
+    c = np.empty((0,3))
+    for i in range(0,10,1):
+        frames = None
+        while frames is None:
+            frames = detector.query(color)
+        c=np.append(c, [frames[1]], axis=0)
+        c=np.append(c, [frames[0]], axis=0)
+        time.sleep(.5)
+    center = c
+    centeroid = np.mean(center, axis=0)
+    return centeroid
+    
 
 def lerp(q0, p1):
     # call this using points on plane
-    step = 1 #units: mm
+    step = 1 # mm
     p0, rot = fk(q0, kinematics)
     diff = p1 - p0
     steps = int(np.linalg.norm(diff) / step)
@@ -287,33 +290,6 @@ def lerp(q0, p1):
     trajectory.append(qnew)
     return trajectory
 
-def trapTraj(traj):
-    numPoints = len(traj)
-    third = numPoints / 3
-    minVel = 1 ##units?
-    maxVel = 5 #units??? if it breaks, change
-
-    increaseFactor = 1.1
-    decreaseFactor = 0.9
-    print("check if the velocity is reasonable we don't know units")
-        
-    increaseVel = minVel
-    decreaseVel = maxVel
-    
-    for i in range(0, numPoints):
-        if (i < third) & (increaseVel < maxVel):
-            robot.set_joint_targets(traj(i), increaseVel)
-        elif (i > 2*third) & (decreaseVel > 1):
-            robot.set_joint_targets(traj(i), decreaseVel)
-        elif(i > 2*third):
-            robot.set_joint_targets(traj(i),minVel)
-        else:
-            robot.set_joint_targets(traj(i), maxVel)
-        increaseVel = minVel * i * increaseFactor
-        decreaseVel = maxVel * i * decreaseFactor
-    return None
-
-
 def slerp(q0, normal_angle, polar_angle):
     # TODO: get quaternion for current config
     # TODO: get quaternion for final config
@@ -325,11 +301,12 @@ def stab():
     # LERP or inverse differential kinematics to follow it???
     pass
 
-def parry():
+def parry(TAcolor, color, detector):
     # TODO: get pose of TA lightsaber
-    
-
+    poseTA = poseOfLightsaber(detector, TAcolor)
+    poseLightsaber = poseOfLightsaber(detector, color)
     # TODO: identify ee position to block using center of TA lightsaber and tip transfrom to move center of our lightsaber to theirs
+    
     # TODO: run ik to get joint config
     robot.set_joint_targets(joints)
 
@@ -347,13 +324,13 @@ def final_demo():
     Ttpee = np.linalg.inv(Teetp)
 
     # get plane
-    color = input('enter TA lightsaber color: ').strip()
-    plane, centroid = writePlane(detector, color) # abigail this function needs to return the plane somehow idk how the plane works
+    TAcolor = input('enter TA lightsaber color: ').strip()
+    plane, centroid, vector1, vector2 = writePlane(detector, color) # abigail this function needs to return the plane somehow idk how the plane works
     
     # Linear interpolation
     input('hit enter to run linear interpolation')
     # TODO: choose 2 points on plane, rotation for both is the normal of the plane - abigail?
-    target_pos1, target_pos2 = pointsInPlane(plane)
+    target_pos1, target_pos2 = (centroid + .15*vector1), (centroid -.15*vector2)
     target_rot = plane[:3]
     joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
     robot.set_joint_targets(joints, wait=True)
