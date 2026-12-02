@@ -18,6 +18,13 @@ def matrix_to_axis_angle(rot):
     v = 1/(2*np.sin(theta))*np.array([rot[2,1]-rot[1,2], rot[0,2]-rot[2,0], rot[1,0]-rot[0,1]])
     return theta * v
 
+def matrix_to_quat(rot):
+    w = 1/2 * np.sqrt(1+rot[0,0]+rot[1,1]+rot[2,2])
+    x = (rot[2,1]-rot[1,2])/(4*w)
+    y = (rot[0,2]-rot[2,0])/(4*w)
+    z = (rot[1,0]-rot[0,1])/(4*w)
+    return np.array([w, x, y, z])
+
 def fk(joints, kinematics):
     last_frame = kinematics.forward_kinematics(joints)[:,:,-1]
     return last_frame[:-1,-1], last_frame[:3,:3]
@@ -290,9 +297,42 @@ def lerp(q0, p1):
     trajectory.append(qnew)
     return trajectory
 
-def slerp(q0, normal_angle, polar_angle):
+def trapTraj(traj):
+    numPoints = len(traj)
+    third = numPoints / 3
+    minVel = 1 ##units?
+    maxVel = 5 #units??? if it breaks, change
+
+    increaseFactor = 1.1
+    decreaseFactor = 0.9
+    print("check if the velocity is reasonable we don't know units")
+        
+    increaseVel = minVel
+    decreaseVel = maxVel
+    
+    for i in range(0, numPoints):
+        if (i < third) & (increaseVel < maxVel):
+            robot.set_joint_targets(traj(i), increaseVel)
+        elif (i > 2*third) & (decreaseVel > 1):
+            robot.set_joint_targets(traj(i), decreaseVel)
+        elif(i > 2*third):
+            robot.set_joint_targets(traj(i),minVel)
+        else:
+            robot.set_joint_targets(traj(i), maxVel)
+        increaseVel = minVel * i * increaseFactor
+        decreaseVel = maxVel * i * decreaseFactor
+    return None
+
+
+def slerp(normal, q0, normal_angle, polar_angle):
     # TODO: get quaternion for current config
+    p0, r0 = fk(q0, kinematics)
+    quat = matrix_to_quat(r0)
     # TODO: get quaternion for final config
+    normal_rot = np.zeros(4)
+    normal_rot[0] = np.cos(normal_angle/2)
+    normal_rot[1:] = normal * np.sin(normal_angle/2)
+    quat_new = normal_rot * quat
     # TODO: iterate through steps and use ikTip
     pass
 
@@ -308,7 +348,7 @@ def parry(TAcolor, color, detector):
     # TODO: identify ee position to block using center of TA lightsaber and tip transfrom to move center of our lightsaber to theirs
     
     # TODO: run ik to get joint config
-    robot.set_joint_targets(joints)
+    # robot.set_joint_targets(joints)
 
 def flourish():
     # TODO
@@ -326,6 +366,7 @@ def final_demo():
     # get plane
     TAcolor = input('enter TA lightsaber color: ').strip()
     plane, centroid, vector1, vector2 = writePlane(detector, color) # abigail this function needs to return the plane somehow idk how the plane works
+    normal = plane[:3] / np.linalg.norm(plane[:3])
     
     # Linear interpolation
     input('hit enter to run linear interpolation')
@@ -336,7 +377,9 @@ def final_demo():
     robot.set_joint_targets(joints, wait=True)
     trajectory = lerp(robot.get_joint_values, target_pos2)
     # TODO: follow trajectory with trapezoidal velocity profile
+    trapTraj(trajectory)
     # TODO: follow reverse trajectory with trapezoidal velocity profile
+    trapTraj(trajectory[::-1])
 
     # SLERP
     input('hit enter to run SLERP')
