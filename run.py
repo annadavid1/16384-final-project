@@ -6,6 +6,7 @@ import numpy as np
 
 kinematics = Kinematics(XARM7_JOINTS)
 robot = None
+detector = None
 
 MAX_V = 15 # mm/s
 MAX_W = np.pi/8 # rad/s
@@ -24,6 +25,10 @@ def matrix_to_quat(rot):
     y = (rot[0,2]-rot[2,0])/(4*w)
     z = (rot[1,0]-rot[0,1])/(4*w)
     return np.array([w, x, y, z])
+
+def axis_to_matrix(axis):
+    skew = np.array([[0, -axis[2], axis[1]],[axis[2], 0, -axis[0]],[-axis[1], axis[0], 0]])
+    return skew + skew @ skew
 
 def fk(joints, kinematics):
     last_frame = kinematics.forward_kinematics(joints)[:,:,-1]
@@ -51,8 +56,7 @@ def ikDiff(robot, kinematics, d):
     for _ in range(int(1/(step*wait))):
         joints = robot.joint_values
         movement, _, _, _ = np.linalg.lstsq(jacobian(joints, kinematics), d)
-        robot.set_velocity(step * movement, duration = 0.1)
-        time.sleep(wait)
+        robot.set_velocity(step * movement, duration=wait)
     robot.set_joint_targets(robot.joint_values) # sets velocity to 0
 
 def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
@@ -106,11 +110,11 @@ def grasp_lightsaber():
         dist = float(input("Enter distance to descend in cm: ")) * 10
     else:
         joints = [0, 0, 0, 0, 0, 0, 0] # home pose
-        dist = 10
+        dist = 50
     robot.set_joint_targets(joints, wait=True)
     ikDiff(robot, kinematics, np.array([0,0,-dist,0,0,0]))
     robot.grip(0)
-    ikDiff(robot, kinematics, np.array([0,0,dist+50,0,0,0]))
+    ikDiff(robot, kinematics, np.array([0,0,dist+80,0,0,0]))
 
 def xyz_translation():
     if isinstance(robot, RealXArm7): # only run free drive on real arm
@@ -356,7 +360,8 @@ def flourish():
 
 def final_demo():
     # pick up lightsaber
-    grasp_lightsaber()
+    if input("Type 'g' to grasp, enter if already grasped ") == 'g':
+        grasp_lightsaber()
 
     # Get tip transform
     color = input('enter robot lightsaber color: ').strip()
@@ -371,8 +376,9 @@ def final_demo():
     # Linear interpolation
     input('hit enter to run linear interpolation')
     # TODO: choose 2 points on plane, rotation for both is the normal of the plane - abigail?
-    target_pos1, target_pos2 = (centroid + .15*vector1), (centroid -.15*vector2)
-    target_rot = plane[:3]
+    target_pos1, target_pos2 = (centroid + 150*vector1), (centroid -150*vector2)
+    target_rot = axis_to_matrix(normal)
+    print(target_pos1, target_pos2)
     joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
     robot.set_joint_targets(joints, wait=True)
     trajectory = lerp(robot.get_joint_values, target_pos2)
@@ -402,9 +408,9 @@ def final_demo():
 
 
 with Robot() as robot:
-    if isinstance(robot, RealXArm7):
-        detector = LightsaberDetector()
-        robot.register_visualizer(detector)
+    print(type(robot))
+    detector = LightsaberDetector()
+    robot.register_visualizer(detector)
     while True:
         mode = input("Select a mode:\n" \
         "    'xyz': run translation sequence\n" \
