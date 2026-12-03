@@ -341,19 +341,19 @@ def trapTraj(traj):
         if (i < third):
             vel += ptInc
             diff = traj[i] - traj[i-1]
-            maxAngle = np.max(diff)
+            maxAngle = np.max(np.abs(diff))
             t = maxAngle / vel
             robot.set_joint_targets(traj[i], vel, wait=False)
             time.sleep(t)
         elif (i < 2*third):
             diff = traj[i] - traj[i-1]
-            maxAngle = np.max(diff)
+            maxAngle = np.max(np.abs(diff))
             t = maxAngle / vel
             robot.set_joint_targets(traj[i], vel, wait=False)
             time.sleep(t)
         else:
             diff = traj[i] - traj[i-1]
-            maxAngle = np.max(diff)
+            maxAngle = np.max(np.abs(diff))
             t = maxAngle / max(vel, ptInc)
             robot.set_joint_targets(traj[i], vel, wait=False)
             time.sleep(t)
