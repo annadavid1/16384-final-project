@@ -434,13 +434,51 @@ def slerp(normal, q0, normal_angle, polar_angle):
     # TODO: get quaternion for current config
     p0, r0 = fk(q0, kinematics)
     quat = matrix_to_quat(r0)
+
     # TODO: get quaternion for final config
+
     normal_rot = np.zeros(4)
     normal_rot[0] = np.cos(normal_angle/2)
     normal_rot[1:] = normal * np.sin(normal_angle/2)
     quat_new = normal_rot * quat
+
     # TODO: iterate through steps and use ikTip
-    pass
+
+    #implementation from slides
+    cosHalfAngle = quat[1]*quat_new[1] + quat[2]+quat_new[2] + quat[3]*quat_new[3] + quat[4] * quat_new[4]
+    #check cos value, make sure to take shortest path, not longest
+    if cosHalfAngle <0:
+        quat_new, cosHalfAngle = -quat_new, -cosHalfAngle
+    if cosHalfAngle >= 1:
+        return quat
+
+    halfAngle = np.arccose(cosHalfAngle)
+    sinHalfAngle = np.sqrt(1.0 - cosHalfAngle*cosHalfAngle)
+
+    #iterate through time steps
+    points = np.array([])
+    numPoints = 10
+    for frac in range(0,numPoints):
+        t = trapTime (frac, numPoints)
+        p = np.sin((1-frac) * halfAngle) / sinHalfAngle
+        s = np.sin(frac*halfAngle) / sinHalfAngle
+        point = quat*p + quat_new*s
+        points[frac] = point
+    return points
+
+def trapTime(currPoint, numPoints):
+    #define boundary points via 1/3rd rule
+    thirdSteps = numPoints / 3
+
+    pointsRemaining = numPoints - currPoint
+
+    if (currPoint < thirdSteps):
+        return (currPoint ^ 2) / (2*thirdSteps * pointsRemaining)
+    elif(currPoint < thirdSteps * 2):
+        return(currPoint - 0.5*thirdSteps) / pointsRemaining
+    else:
+        return 1 - (numPoints - currPoint)^2 / (2*thirdSteps*pointsRemaining)
+
 
 def stab():
     # TODO: get current tip z-axis
