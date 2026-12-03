@@ -153,6 +153,7 @@ def tipFrame(color, kinematics):
     lsFrames = None
     while lsFrames is None:
         lsFrames = detector.query(color) * 1000
+        time.sleep(0.1)# prevents camera stall
 
     #use forward kinematics to get end effector frames
     p_ee, rot_ee = fk(robot.joint_values,kinematics)
@@ -287,7 +288,6 @@ def writePlane(detector, color):
     plane *= 1000
     print("Plane equation: ", n, " * x = ",-d)
     print("Normal is: ", n, "d is ", -d*1000, "mm")
-    input("press enter to end plane")
     ZAxis = np.array([0,0,1])
     normal = n/np.linalg.norm(n)
     vector1 = np.cross(normal, ZAxis)
@@ -301,6 +301,7 @@ def poseOfLightsaber(detector, color):
         frames = None
         while frames is None:
             frames = detector.query(color)
+            time.sleep(0.1) # prevents camera stall
         c=np.append(c, [frames[1]], axis=0)
         c=np.append(c, [frames[0]], axis=0)
     center = c
@@ -332,7 +333,7 @@ def lerp(Ttpee, q0, tip1, tip_rot):
     input("finish lerp")
     return trajectory
 
-def lerp2(Ttpee, q0, tip1, tip_rot):
+def lerp2(Ttpee, q0, tip1, tip_rot, reverse=True):
     p0, rot = fk(q0, kinematics)
     target = np.eye(4)
     target[:3,:3] = tip_rot
@@ -394,15 +395,12 @@ def lerp2(Ttpee, q0, tip1, tip_rot):
 
     for joints in traj:
         robot.servo_joints(joints)
-        #print(joints)
         time.sleep(timestep)
-        #print("foward not throwing an error")
 
-    for joints in traj[::-1]:
-        robot.servo_joints(joints)
-        time.sleep(timestep)
-        #print(joints)
-        #print("reverse not throwing an error")
+    if reverse:
+        for joints in traj[::-1]:
+            robot.servo_joints(joints)
+            time.sleep(timestep)
     return None
 
 def trapTraj2(traj):
@@ -563,11 +561,19 @@ def trapTime(currPoint, numPoints):
     else:
         return 1 - (numPoints - currPoint)^2 / (2*thirdSteps*pointsRemaining)
 
-def stab(Teetp):
+def stab(Teetp, Ttpee):
     # TODO: get current tip z-axis
     # LERP or inverse differential kinematics to follow it???
     joints = robot.joint_values
     pos, rot = fk(joints, kinematics)
+    ee = np.eye(4)
+    ee[:3,:3] = rot
+    ee[:3,3] = pos
+    tip = ee @ Teetp
+    tipz = tip[:3,2]
+    tipz = tipz / np.linalg.norm(tipz)
+    final = tip[:3,3] + tipz * 150
+    lerp2(Ttpee, joints, final, tip[:3,:3], reverse=False)
     pass
 
 def parry(TAcolor, color, detector, robot, kinematics, start_joints = None):
@@ -610,7 +616,7 @@ def final_demo():
     # Linear interpolation
     input('hit enter to run linear interpolation')
     # TODO: choose 2 points on plane, rotation for both is the normal of the plane - abigail?
-    target_pos1, target_pos2 = (centroid + 151*vector1), (centroid -151*vector1)
+    target_pos1, target_pos2 = (centroid + 200*vector1), (centroid -200*vector1)
     if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
         # normal points out
         target_rot = axis_to_matrix(normal)
@@ -619,9 +625,8 @@ def final_demo():
         target_rot = axis_to_matrix(-normal)
     print("target_pos", target_pos1, target_pos2)
     joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
-    robot.set_joint_targets(joints, wait=True)
-    input('hit enter to continue')
-    lerp2(Ttpee, robot.joint_values, target_pos2, target_rot)
+    robot.set_joint_targets(joints, wait=False)
+    lerp2(Ttpee, joints, target_pos2, target_rot)
 
     # SLERP
     # input('hit enter to run SLERP')
@@ -632,7 +637,7 @@ def final_demo():
     # Stab
     # use current position/rotation to start
     input('hit enter to run stab')
-    stab()
+    stab(Teetp, Ttpee)
 
     # Parry
     input('move TA lightsaber, then hit enter to parry')
