@@ -26,6 +26,17 @@ def matrix_to_quat(rot):
     z = (rot[1,0]-rot[0,1])/(4*w)
     return np.array([w, x, y, z])
 
+def quat_to_matrix(quat):
+    w = quat[0]
+    x = quat[1]
+    y = quat[2]
+    z = quat[3]
+
+    R =  np.array([1 - 2*(y**2 + z**2),2*(x*y-w*z) ,2*(x*z+w*y)],
+                    [2*(x*y+w*z), 1 - 2*(x**2+z**2), 2*(y*z - w*z)],
+                    [2*(x*z-w*y), 2*(y*z + w*x), 1 - 2*(x*2 + y**2)])
+    return R
+
 def axis_to_matrix(axis):
     print(axis)
     ez = np.array([0,0,1])
@@ -501,17 +512,56 @@ def trapTraj(traj):
         # decreaseVel = maxVel * i * decreaseFactor
     return None
 
-def slerp(normal, q0, normal_angle, polar_angle):
+def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
     # TODO: get quaternion for current config
     p0, r0 = fk(q0, kinematics)
     quat = matrix_to_quat(r0)
+
     # TODO: get quaternion for final config
+
     normal_rot = np.zeros(4)
     normal_rot[0] = np.cos(normal_angle/2)
     normal_rot[1:] = normal * np.sin(normal_angle/2)
     quat_new = normal_rot * quat
+
     # TODO: iterate through steps and use ikTip
-    pass
+
+    #implementation from slides
+    cosHalfAngle = quat[1]*quat_new[1] + quat[2]+quat_new[2] + quat[3]*quat_new[3] + quat[4] * quat_new[4]
+    #check cos value, make sure to take shortest path, not longest
+    if cosHalfAngle <0:
+        quat_new, cosHalfAngle = -quat_new, -cosHalfAngle
+    if cosHalfAngle >= 1:
+        return quat
+
+    halfAngle = np.arccose(cosHalfAngle)
+    sinHalfAngle = np.sqrt(1.0 - cosHalfAngle*cosHalfAngle)
+
+    #iterate through time steps
+    rots = np.array([])
+    numPoints = 10
+    for frac in range(0,numPoints):
+        t = trapTime (frac, numPoints)
+        p = np.sin((1-frac) * halfAngle) / sinHalfAngle
+        s = np.sin(frac*halfAngle) / sinHalfAngle
+        rot = quat*p + quat_new*s
+        rots[frac] = rot
+        rotMat = quat_to_matrix(rot)
+        ikTip(Ttpee, robot, kinematics, p0, rotMat)
+    return rot
+
+def trapTime(currPoint, numPoints):
+    #define boundary points via 1/3rd rule
+    thirdSteps = numPoints / 3
+
+    pointsRemaining = numPoints - currPoint
+
+    if (currPoint < thirdSteps):
+        return (currPoint ^ 2) / (2*thirdSteps * pointsRemaining)
+    elif(currPoint < numPoints - thirdSteps ):
+        return(currPoint - 0.5*thirdSteps) / pointsRemaining
+    else:
+        return 1 - (numPoints - currPoint)^2 / (2*thirdSteps*pointsRemaining)
 
 def stab(Teetp):
     # TODO: get current tip z-axis
@@ -576,7 +626,7 @@ def final_demo():
     # SLERP
     # input('hit enter to run SLERP')
     # # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
-    # trajectory = slerp(robot.get_joint_values, np.pi/3, np.pi/4)
+    # trajectory = slerp(robot.get_joint_values, np.pi/3, np.pi/4, Teetp)
     # # TODO: follow trajectory with trapezoidal velocity profile
 
     # Stab
