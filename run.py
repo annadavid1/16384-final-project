@@ -363,6 +363,65 @@ def trapTraj(traj):
         # decreaseVel = maxVel * i * decreaseFactor
     return None
 
+def trapTraj2(traj):
+    # this takes a trajectory with constant distance between 
+    # elems, converts it to trapezoidal trajectory with constant 
+    # time between elems, then runs it with servo_joints
+    # if this works, consider modifying lerp to give a constant 
+    # time trajectory instead of distance so conversion is not 
+    # needed
+    # currently untested and not called anywhere
+    timestep = 0.01
+    numPoints = len(traj)
+    third = numPoints // 3
+    maxVel = np.pi/4 #rad/s
+    avgVel = 2/3 * maxVel
+    totalDist = np.linalg.norm(traj[-1] - traj[0])
+    totalTime = totalDist / avgVel
+    thirdTime = totalTime / 3
+    acc = maxVel / thirdTime
+    stepDist = np.linalg.norm(traj[1] - traj[0])
+    trap = []
+    currT = 0
+    while currT < thirdTime:
+        dist = 1/2 * acc * currT**2
+        steps = dist / stepDist
+        i = np.floor(steps)
+        extra = steps - i
+        joints = traj[i] + (traj[i+1]-traj[i])*extra
+        trap.append(joints)
+        currT += timestep
+
+    accDist = 1/2 * acc * thirdTime**2
+
+    while currT < 2 * thirdTime:
+        dist = accDist + (currT - thirdTime) * maxVel
+        steps = dist / stepDist
+        i = np.floor(steps)
+        extra = steps - i
+        joints = traj[i] + (traj[i+1]-traj[i])*extra
+        trap.append(joints)
+        currT += timestep
+
+    constDist = 1/2 * acc * thirdTime**2 + thirdTime * maxVel
+    
+    while currT < totalTime:
+        dist = constDist + maxVel * (currT - 2*thirdTime) - 1/2 * acc * (currT - 2*thirdTime)**2
+        steps = dist / stepDist
+        i = np.floor(steps)
+        if i < numPoints:
+            extra = steps - i
+            joints = traj[i] + (traj[i+1]-traj[i])*extra
+        else:
+            joints = traj[-1]
+        trap.append(joints)
+        currT += timestep
+
+    for joints in trap:
+        robot.servo_joints(joints)
+        time.sleep(timestep)
+    return None
+
 
 def slerp(normal, q0, normal_angle, polar_angle):
     # TODO: get quaternion for current config
