@@ -65,8 +65,8 @@ def ikDiff(robot, kinematics, d):
     robot.set_joint_targets(robot.joint_values) # sets velocity to 0
 
 def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
-    epsilon_pos = 0.1
-    epsilon_rot = 0.001
+    epsilon_pos = 0.2
+    epsilon_rot = 0.01
     curr = start_joints.copy() if start_joints is not None else robot.joint_values
     lr = 0.01
     limits = robot.joint_limits
@@ -321,46 +321,77 @@ def lerp(Ttpee, q0, tip1, tip_rot):
     input("finish lerp")
     return trajectory
 
-def trapTraj(traj):
-    numPoints = len(traj)
-    third = numPoints // 3
-    minVel = 1 ##units?
-    maxVel = np.pi/4 #units??? if it breaks, change
+def lerp2(Ttpee, q0, tip1, tip_rot):
+    p0, rot = fk(q0, kinematics)
+    target = np.eye(4)
+    target[:3,:3] = tip_rot
+    target[:3,3] = tip1
+    p1 = (target @ Ttpee)[:3,3]
+    diff = p1 - p0
 
-    # increaseFactor = 1.1
-    # decreaseFactor = 0.9
-    ptInc = maxVel / third
-    print("check if the velocity is reasonable we don't know units")
-        
-    # increaseVel = minVel
-    # decreaseVel = maxVel
-    vel = 0
-    
-    print("total steps:", numPoints)
-    for i in range(1, numPoints):
-        if (i < third):
-            vel += ptInc
-            diff = traj[i] - traj[i-1]
-            maxAngle = np.max(np.abs(diff))
-            t = maxAngle / vel
-            robot.set_joint_targets(traj[i], vel, wait=False)
-            time.sleep(t)
-        elif (i < 2*third):
-            diff = traj[i] - traj[i-1]
-            maxAngle = np.max(np.abs(diff))
-            t = maxAngle / vel
-            robot.set_joint_targets(traj[i], vel, wait=False)
-            time.sleep(t)
-        else:
-            diff = traj[i] - traj[i-1]
-            maxAngle = np.max(np.abs(diff))
-            t = maxAngle / max(vel, ptInc)
-            robot.set_joint_targets(traj[i], vel, wait=False)
-            time.sleep(t)
-            vel -= ptInc
-        print("i:", i, "\tvel:", vel, "\ttime:", t)
-        # increaseVel = minVel * i * increaseFactor
-        # decreaseVel = maxVel * i * decreaseFactor
+    timestep = 0.01
+    maxVel = 40 #mm/s
+    avgVel = 2/3 * maxVel
+    totalDist = np.linalg.norm(diff)
+    direction = diff / totalDist
+    print("totalDist:", totalDist)
+    totalTime = totalDist / avgVel
+    print("total time: ", totalTime)
+    thirdTime = totalTime / 3
+    acc = maxVel / thirdTime
+    traj = [q0] 
+    currT = 0
+
+    start = time.time()
+    while currT < thirdTime:
+        # accelerating
+        dist = 1/2 * acc * currT**2
+        p = p0 + direction * dist
+        joints = ik(robot, kinematics, p, rot, start_joints=traj[-1])
+        traj.append(joints)
+        currT += timestep
+
+    end = time.time()
+    print(f"computed acceleration phase in {end-start} seconds")
+    start = end
+    accDist = 1/2 * acc * thirdTime**2
+
+    while currT < 2*thirdTime:
+        # max velocity
+        dist = accDist + (currT - thirdTime) * maxVel
+        p = p0 + direction * dist
+        joints = ik(robot, kinematics, p, rot, start_joints=traj[-1])
+        traj.append(joints)
+        currT += timestep
+
+    end = time.time()
+    print(f"computed constant vel phase in {end-start} seconds")
+    start = end
+    constDist = accDist + thirdTime * maxVel
+
+    while currT < totalTime:
+        # decelerating
+        dist = constDist + maxVel * (currT - 2*thirdTime) - 1/2 * acc * (currT - 2*thirdTime)**2
+        p = p0 + direction * dist
+        joints = ik(robot, kinematics, p, rot, start_joints=traj[-1])
+        traj.append(joints)
+        currT += timestep
+
+    end = time.time()
+    print(f"computed deceleration phase in {end-start} seconds")
+    start = end
+
+    for joints in traj:
+        robot.servo_joints(joints)
+        #print(joints)
+        time.sleep(timestep)
+        #print("foward not throwing an error")
+
+    for joints in traj[::-1]:
+        robot.servo_joints(joints)
+        time.sleep(timestep)
+        #print(joints)
+        #print("reverse not throwing an error")
     return None
 
 def trapTraj2(traj):
@@ -382,7 +413,6 @@ def trapTraj2(traj):
     totalTime = totalDist / avgVel
     thirdTime = totalTime / 3
     acc = maxVel / thirdTime
-    stepDist = np.linalg.norm(traj[1] - traj[0])
     trap = []
     currT = 0
     while currT < thirdTime:
@@ -429,6 +459,47 @@ def trapTraj2(traj):
         time.sleep(timestep)
     return None
 
+def trapTraj(traj):
+    numPoints = len(traj)
+    third = numPoints // 3
+    minVel = 1 ##units?
+    maxVel = np.pi/4 #units??? if it breaks, change
+
+    # increaseFactor = 1.1
+    # decreaseFactor = 0.9
+    ptInc = maxVel / third
+    print("check if the velocity is reasonable we don't know units")
+        
+    # increaseVel = minVel
+    # decreaseVel = maxVel
+    vel = 0
+    
+    print("total steps:", numPoints)
+    for i in range(1, numPoints):
+        if (i < third):
+            vel += ptInc
+            diff = traj[i] - traj[i-1]
+            maxAngle = np.max(np.abs(diff))
+            t = maxAngle / vel
+            robot.set_joint_targets(traj[i], vel, wait=False)
+            time.sleep(t)
+        elif (i < 2*third):
+            diff = traj[i] - traj[i-1]
+            maxAngle = np.max(np.abs(diff))
+            t = maxAngle / vel
+            robot.set_joint_targets(traj[i], vel, wait=False)
+            time.sleep(t)
+        else:
+            diff = traj[i] - traj[i-1]
+            maxAngle = np.max(np.abs(diff))
+            t = maxAngle / max(vel, ptInc)
+            robot.set_joint_targets(traj[i], vel, wait=False)
+            time.sleep(t)
+            vel -= ptInc
+        print("i:", i, "\tvel:", vel, "\ttime:", t)
+        # increaseVel = minVel * i * increaseFactor
+        # decreaseVel = maxVel * i * decreaseFactor
+    return None
 
 def slerp(normal, q0, normal_angle, polar_angle):
     # TODO: get quaternion for current config
@@ -442,9 +513,11 @@ def slerp(normal, q0, normal_angle, polar_angle):
     # TODO: iterate through steps and use ikTip
     pass
 
-def stab():
+def stab(Teetp):
     # TODO: get current tip z-axis
     # LERP or inverse differential kinematics to follow it???
+    joints = robot.joint_values
+    pos, rot = fk(joints, kinematics)
     pass
 
 def parry(TAcolor, color, detector, robot, kinematics, start_joints = None):
@@ -487,7 +560,7 @@ def final_demo():
     # Linear interpolation
     input('hit enter to run linear interpolation')
     # TODO: choose 2 points on plane, rotation for both is the normal of the plane - abigail?
-    target_pos1, target_pos2 = (centroid + 150*vector1), (centroid -150*vector2)
+    target_pos1, target_pos2 = (centroid + 151*vector1), (centroid -151*vector1)
     if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
         # normal points out
         target_rot = axis_to_matrix(normal)
@@ -498,12 +571,7 @@ def final_demo():
     joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
     robot.set_joint_targets(joints, wait=True)
     input('hit enter to continue')
-    trajectory = lerp(Ttpee, robot.joint_values, target_pos2, target_rot)
-    # TODO: follow trajectory with trapezoidal velocity profile
-    trapTraj2(trajectory)
-    # TODO: follow reverse trajectory with trapezoidal velocity profile
-    input("enter to follow reverse")
-    trapTraj2(trajectory[::-1])
+    lerp2(Ttpee, robot.joint_values, target_pos2, target_rot)
 
     # SLERP
     # input('hit enter to run SLERP')
@@ -513,8 +581,8 @@ def final_demo():
 
     # Stab
     # use current position/rotation to start
-    #input('hit enter to run stab')
-    #stab()
+    input('hit enter to run stab')
+    stab()
 
     # Parry
     input('move TA lightsaber, then hit enter to parry')
