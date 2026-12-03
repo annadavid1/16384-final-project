@@ -373,10 +373,12 @@ def trapTraj2(traj):
     # currently untested and not called anywhere
     timestep = 0.01
     numPoints = len(traj)
+    print("numPoints:", numPoints)
     third = numPoints // 3
     maxVel = np.pi/4 #rad/s
     avgVel = 2/3 * maxVel
     totalDist = np.linalg.norm(traj[-1] - traj[0])
+    print("totalDist:", totalDist)
     totalTime = totalDist / avgVel
     thirdTime = totalTime / 3
     acc = maxVel / thirdTime
@@ -385,8 +387,10 @@ def trapTraj2(traj):
     currT = 0
     while currT < thirdTime:
         dist = 1/2 * acc * currT**2
-        steps = dist / stepDist
-        i = np.floor(steps)
+        print("dist:", dist)
+        steps = dist / totalDist * numPoints
+        i = int(np.floor(steps))
+        print(i)
         extra = steps - i
         joints = traj[i] + (traj[i+1]-traj[i])*extra
         trap.append(joints)
@@ -396,8 +400,10 @@ def trapTraj2(traj):
 
     while currT < 2 * thirdTime:
         dist = accDist + (currT - thirdTime) * maxVel
-        steps = dist / stepDist
-        i = np.floor(steps)
+        print("dist:", dist)
+        steps = dist / totalDist * numPoints
+        i = int(np.floor(steps))
+        print(i)
         extra = steps - i
         joints = traj[i] + (traj[i+1]-traj[i])*extra
         trap.append(joints)
@@ -407,9 +413,10 @@ def trapTraj2(traj):
     
     while currT < totalTime:
         dist = constDist + maxVel * (currT - 2*thirdTime) - 1/2 * acc * (currT - 2*thirdTime)**2
-        steps = dist / stepDist
-        i = np.floor(steps)
-        if i < numPoints:
+        print("dist:", dist)
+        steps = dist / totalDist * numPoints
+        i = int(np.floor(steps))
+        if i+1 < numPoints:
             extra = steps - i
             joints = traj[i] + (traj[i+1]-traj[i])*extra
         else:
@@ -493,10 +500,10 @@ def final_demo():
     input('hit enter to continue')
     trajectory = lerp(Ttpee, robot.joint_values, target_pos2, target_rot)
     # TODO: follow trajectory with trapezoidal velocity profile
-    trapTraj(trajectory)
+    trapTraj2(trajectory)
     # TODO: follow reverse trajectory with trapezoidal velocity profile
     input("enter to follow reverse")
-    trapTraj(trajectory[::-1])
+    trapTraj2(trajectory[::-1])
 
     # SLERP
     # input('hit enter to run SLERP')
