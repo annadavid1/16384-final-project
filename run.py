@@ -66,11 +66,11 @@ def ikDiff(robot, kinematics, d):
 
 def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
     epsilon_pos = 0.1
-    epsilon_rot = 0.01
-    curr = start_joints if start_joints else robot.joint_values
+    epsilon_rot = 0.001
+    curr = start_joints.copy() if start_joints is not None else robot.joint_values
     lr = 0.01
     limits = robot.joint_limits
-    for _ in range(10000):
+    for i in range(10000):
         pos, rot = fk(curr, kinematics)
         delta = np.hstack((target_pos - pos, matrix_to_axis_angle(target_rot @ rot.T)))
         if np.linalg.norm(delta[:3]) < epsilon_pos and np.linalg.norm(delta[3:]) < epsilon_rot:
@@ -84,6 +84,7 @@ def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
                 limits[i, 0],
                 limits[i, 1]
             )
+    # print("target:", target_pos)
     return curr
 
 def run_ik_positions():
@@ -257,9 +258,11 @@ def ikTip(Ttpee, robot, kinematics, target_pos, target_rot, start_joints=None):
 def writePlane(detector, color):
     c = np.empty((0,3))
     for i in range(0,10,1):
-        frames = None
-        while frames is None:
+        while True:
             frames = detector.query(color)
+            if frames is not None:
+                break
+            time.sleep(0.1)
         c=np.append(c, [frames[1]], axis=0)
         c=np.append(c, [frames[0]], axis=0)
         time.sleep(.5)
@@ -294,46 +297,70 @@ def poseOfLightsaber(detector, color):
     return centeroid
     
 
-def lerp(Ttpee, q0, p1):
+def lerp(Ttpee, q0, tip1, tip_rot):
     # call this using points on plane
     step = 1 # mm
     p0, rot = fk(q0, kinematics)
+    target = np.eye(4)
+    target[:3,:3] = tip_rot
+    target[:3,3] = tip1
+    p1 = (target @ Ttpee)[:3,3]
     diff = p1 - p0
+    print("p1", p1)
+    print("diff:", diff)
+
     steps = int(np.linalg.norm(diff) / step)
     trajectory = [q0]
     prev = q0
-    for i in range(1, steps-1):
-        qnew = ikTip(Ttpee, robot, kinematics, prev+step*i, rot, start_joints=prev)
+    move = diff / steps
+    input("start lerp")
+    for i in range(1, steps):
+        qnew = ik(robot, kinematics, p0+move*i, rot, start_joints=prev)
         trajectory.append(qnew)
         prev = qnew
-    qnew = ikTip(Ttpee, robot, kinematics, p1, rot, start_joints=prev)
-    trajectory.append(qnew)
+    input("finish lerp")
     return trajectory
 
 def trapTraj(traj):
     numPoints = len(traj)
-    third = numPoints / 3
+    third = numPoints // 3
     minVel = 1 ##units?
-    maxVel = 5 #units??? if it breaks, change
+    maxVel = np.pi/4 #units??? if it breaks, change
 
-    increaseFactor = 1.1
-    decreaseFactor = 0.9
+    # increaseFactor = 1.1
+    # decreaseFactor = 0.9
+    ptInc = maxVel / third
     print("check if the velocity is reasonable we don't know units")
         
-    increaseVel = minVel
-    decreaseVel = maxVel
+    # increaseVel = minVel
+    # decreaseVel = maxVel
+    vel = 0
     
-    for i in range(0, numPoints):
-        if (i < third) & (increaseVel < maxVel):
-            robot.set_joint_targets(traj(i), increaseVel)
-        elif (i > 2*third) & (decreaseVel > 1):
-            robot.set_joint_targets(traj(i), decreaseVel)
-        elif(i > 2*third):
-            robot.set_joint_targets(traj(i),minVel)
+    print("total steps:", numPoints)
+    for i in range(1, numPoints):
+        if (i < third):
+            vel += ptInc
+            diff = traj[i] - traj[i-1]
+            maxAngle = np.max(diff)
+            t = maxAngle / vel
+            robot.set_joint_targets(traj[i], vel, wait=False)
+            time.sleep(t)
+        elif (i < 2*third):
+            diff = traj[i] - traj[i-1]
+            maxAngle = np.max(diff)
+            t = maxAngle / vel
+            robot.set_joint_targets(traj[i], vel, wait=False)
+            time.sleep(t)
         else:
-            robot.set_joint_targets(traj(i), maxVel)
-        increaseVel = minVel * i * increaseFactor
-        decreaseVel = maxVel * i * decreaseFactor
+            diff = traj[i] - traj[i-1]
+            maxAngle = np.max(diff)
+            t = maxAngle / max(vel, ptInc)
+            robot.set_joint_targets(traj[i], vel, wait=False)
+            time.sleep(t)
+            vel -= ptInc
+        print("i:", i, "\tvel:", vel, "\ttime:", t)
+        # increaseVel = minVel * i * increaseFactor
+        # decreaseVel = maxVel * i * decreaseFactor
     return None
 
 
@@ -378,6 +405,8 @@ def final_demo():
     # pick up lightsaber
     if input("Type 'g' to grasp, enter if already grasped ") == 'g':
         grasp_lightsaber()
+    else:
+        robot.grip(0)
 
     # Get tip transform
     color = input('enter robot lightsaber color: ').strip()
@@ -393,15 +422,21 @@ def final_demo():
     input('hit enter to run linear interpolation')
     # TODO: choose 2 points on plane, rotation for both is the normal of the plane - abigail?
     target_pos1, target_pos2 = (centroid + 150*vector1), (centroid -150*vector2)
-    target_rot = axis_to_matrix(-normal)
+    if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
+        # normal points out
+        target_rot = axis_to_matrix(normal)
+    else:
+        # normal points in
+        target_rot = axis_to_matrix(-normal)
     print("target_pos", target_pos1, target_pos2)
     joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
     robot.set_joint_targets(joints, wait=True)
     input('hit enter to continue')
-    trajectory = lerp(Ttpee, robot.joint_values, target_pos2)
+    trajectory = lerp(Ttpee, robot.joint_values, target_pos2, target_rot)
     # TODO: follow trajectory with trapezoidal velocity profile
     trapTraj(trajectory)
     # TODO: follow reverse trajectory with trapezoidal velocity profile
+    input("enter to follow reverse")
     trapTraj(trajectory[::-1])
 
     # SLERP
