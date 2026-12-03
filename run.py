@@ -474,11 +474,10 @@ def trapTime(currPoint, numPoints):
 
     if (currPoint < thirdSteps):
         return (currPoint ^ 2) / (2*thirdSteps * pointsRemaining)
-    elif(currPoint < thirdSteps * 2):
+    elif(currPoint < numPoints - thirdSteps ):
         return(currPoint - 0.5*thirdSteps) / pointsRemaining
     else:
         return 1 - (numPoints - currPoint)^2 / (2*thirdSteps*pointsRemaining)
-
 
 def stab():
     # TODO: get current tip z-axis
