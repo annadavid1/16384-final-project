@@ -175,8 +175,6 @@ def tipFrame(color, kinematics):
         time.sleep(0.1)# prevents camera stall
     lsFrames *= 1000
 
-
-    lsFrames *= 1000
     #use forward kinematics to get end effector frames
     p_ee, rot_ee = fk(robot.joint_values,kinematics)
 
