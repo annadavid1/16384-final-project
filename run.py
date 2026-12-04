@@ -49,7 +49,6 @@ def quat_mult(q1, q2):
     ])
 
 def axis_to_matrix(axis):
-    print(axis)
     ez = np.array([0,0,1])
     k = np.cross(ez, axis)/np.linalg.norm(np.cross(ez, axis))
     skew = np.array([[0, -k[2], k[1]],[k[2], 0, -k[0]],[-k[1], k[0], 0]])
@@ -97,11 +96,7 @@ def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
         # start = time.time()
         pos, rot = fk(curr, kinematics)
         delta = np.hstack((target_pos - pos, matrix_to_axis_angle(target_rot @ rot.T)))
-        # if i == 1:
-            # print("delta:", delta)
-            # print("pos error:", np.linalg.norm(delta[:3]), "\trot error:", np.linalg.norm(delta[3:]))
         if np.linalg.norm(delta[:3]) < epsilon_pos and np.linalg.norm(delta[3:]) < epsilon_rot:
-            # print("HELP")
             break
         movement, _, _, _ = np.linalg.lstsq(jacobian(curr, kinematics), delta)
         update = movement * lr
@@ -112,9 +107,6 @@ def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
                 limits[j, 0],
                 limits[j, 1]
             )
-        # maxtime = max(maxtime, time.time() - start)
-    print("iters:", i)
-    # print("max iteration time:", maxtime)
     return curr
 
 def run_ik_positions():
@@ -422,8 +414,7 @@ def lerp2(Ttpee, q0, tip1, tip_rot, reverse=True):
             time.sleep(timestep)
     return None
 
-def circle(Ttpee, centroid, normal, xaxis, yaxis):
-    centroid[2] = 300
+def circle(file, Ttpee, centroid, normal, xaxis, yaxis, radius, startup, extrahalf=False):
     if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
         # normal points out
         pass
@@ -432,8 +423,7 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
         normal = -normal
     target_rot = axis_to_matrix(normal)
 
-    radius = 15 # mm
-    start = centroid + xaxis * radius
+    start = centroid + (yaxis if startup else -yaxis) * radius
     target = np.eye(4)
     target[:3,:3] = target_rot
     target[:3,3] = start
@@ -444,9 +434,9 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
     robot.set_joint_targets(joints, wait=True)
 
     timestep = 0.01
-    maxVel = 60 #mm/s
+    maxVel = 200 #mm/s
     avgVel = 2/3 * maxVel
-    circumference = 2*np.pi*radius
+    circumference = 2*np.pi*radius * (3/2 if extrahalf else 1)
     # direction = diff / totalDist
     print("circumference:", circumference)
     totalTime = circumference / avgVel
@@ -463,19 +453,17 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
     centroid = hcentroid[:3, 3]
     print("new centroid:", centroid)
     
-    traj = [joints] 
+    traj = [robot.joint_values] 
     currT = 0
 
     start = time.time()
     while currT < thirdTime:
         # accelerating
-        print(currT / timestep)
         dist = 1/2 * acc * currT**2
-        radians = dist / radius
+        radians = dist / radius + (np.pi/2 if startup else -np.pi/2)
         x = np.cos(radians) * radius
         y = np.sin(radians) * radius
         p = centroid + x * xaxis + y * yaxis
-        print("p:", p)
         joints = ik(robot, kinematics, p, ee_rot, start_joints=traj[-1])
         traj.append(joints)
         currT += timestep
@@ -488,11 +476,10 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
     while currT < 2*thirdTime:
         # max velocity
         dist = accDist + (currT - thirdTime) * maxVel
-        radians = dist / radius
+        radians = dist / radius + (np.pi/2 if startup else -np.pi/2)
         x = np.cos(radians) * radius
         y = np.sin(radians) * radius
         p = centroid + x * xaxis + y * yaxis
-        print("p:", p)
         joints = ik(robot, kinematics, p, ee_rot, start_joints=traj[-1])
         traj.append(joints)
         currT += timestep
@@ -505,11 +492,10 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
     while currT < totalTime:
         # decelerating
         dist = constDist + maxVel * (currT - 2*thirdTime) - 1/2 * acc * (currT - 2*thirdTime)**2
-        radians = dist / radius
+        radians = dist / radius + (np.pi/2 if startup else -np.pi/2)
         x = np.cos(radians) * radius
         y = np.sin(radians) * radius
         p = centroid + x * xaxis + y * yaxis
-        print("p:", p)
         joints = ik(robot, kinematics, p, ee_rot, start_joints=traj[-1])
         traj.append(joints)
         currT += timestep
@@ -517,6 +503,11 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
     end = time.time()
     print(f"computed deceleration phase in {end-start} seconds")
     start = end
+
+    for joints in traj:
+        for j in joints:
+            file.write(str(j) + " ")
+        file.write("\n")
 
     for joints in traj:
         robot.servo_joints(joints)
@@ -793,9 +784,66 @@ def parry(TAcolor, color, detector, robot, kinematics, start_joints = None):
     print(robot.joint_values)
     robot.set_joint_targets(joints)
 
-def flourish(Ttpee, centroid, normal, xaxis, yaxis):
+def run_trajectory_file(filename):
+    timestep = 0.01
+    traj = []
+    with open(filename, "r", encoding="utf-8") as file:
+        for line in file:
+            traj.append(np.array(line.strip().split(" ")))
+    robot.set_joint_targets(traj[0], wait=True)
+    for joints in traj:
+        robot.servo_joints(joints)
+        time.sleep(timestep)
+
+def flourish():
     # TODO
-    circle(Ttpee, centroid, normal, xaxis, yaxis)
+    # run_trajectory_file("snowman.txt")
+    timestep = 0.01
+    maxVel = np.pi/4 # rad/s
+    pos, rot = fk(robot.joint_values, kinematics)
+    newpos = np.array([400, -200, 100])
+    joints = ik(robot, kinematics, newpos, rot)
+    robot.set_joint_targets(joints, wait=True)
+    joints = robot.joint_values
+    traj = [joints]
+    sec = 1
+    for _ in range(int(sec/timestep)):
+        J = jacobian(joints, kinematics)
+        U, S, Vt = np.linalg.svd(J)
+        movement = Vt[-1]
+        maxAngle = np.max(np.abs(movement))
+        fact = maxVel / maxAngle
+        print("fact:", fact)
+        joints += movement*fact*timestep
+        traj.append(joints.copy())
+    for _ in range(int(sec/timestep)):
+        J = jacobian(joints, kinematics)
+        U, S, Vt = np.linalg.svd(J)
+        movement = -Vt[-1]
+        maxAngle = np.max(np.abs(movement))
+        fact = maxVel / maxAngle
+        print("fact:", fact)
+        joints += movement*fact*timestep
+        traj.append(joints.copy())
+
+    print(traj)
+    print("len:", len(traj))
+
+    for joints in traj:
+        robot.servo_joints(joints)
+        time.sleep(timestep)
+    return
+    # centroid = np.array([700, 0, 100])
+    # xaxis = np.array([0,1,0])
+    # yaxis = np.array([0,0,1])
+    # normal = np.array([1,0,0])
+    # with open("snowman.txt", "w", encoding="utf-8") as file:
+    #     centroid[2] = 50
+    #     circle(file, Ttpee, centroid, normal, xaxis, yaxis, 100, True)
+    #     centroid[2] = 225
+    #     circle(file, Ttpee, centroid, normal, xaxis, yaxis, 75, False, True)
+    #     centroid[2] = 350
+    #     circle(file, Ttpee, centroid, normal, xaxis, yaxis, 50, False)
 
 def final_demo():
     # pick up lightsaber
@@ -811,27 +859,27 @@ def final_demo():
     print("Ttpee", Ttpee)
 
     # get plane
-    TAcolor = input('enter TA lightsaber color: ').strip()
-    plane, centroid, normal, vector1, vector2 = writePlane(detector, TAcolor) # abigail this function needs to return the plane somehow idk how the plane works
+    # TAcolor = input('enter TA lightsaber color: ').strip()
+    # plane, centroid, normal, vector1, vector2 = writePlane(detector, TAcolor) # abigail this function needs to return the plane somehow idk how the plane works
     
     #Linear interpolation
-    input('hit enter to run linear interpolation')
-    target_pos1, target_pos2 = (centroid + 200*vector1), (centroid -200*vector1)
-    if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
-        # normal points out    Linear interpolation
-        target_rot = axis_to_matrix(normal)
-    else:
-        # normal points in
-        target_rot = axis_to_matrix(-normal)
-    joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
-    robot.set_joint_targets(joints, wait=False)
-    lerp2(Ttpee, joints, target_pos2, target_rot)
+    # input('hit enter to run linear interpolation')
+    # target_pos1, target_pos2 = (centroid + 200*vector1), (centroid -200*vector1)
+    # if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
+    #     # normal points out    Linear interpolation
+    #     target_rot = axis_to_matrix(normal)
+    # else:
+    #     # normal points in
+    #     target_rot = axis_to_matrix(-normal)
+    # joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
+    # robot.set_joint_targets(joints, wait=False)
+    # lerp2(Ttpee, joints, target_pos2, target_rot)
 
     # SLERP
-    input('hit enter to run SLERP')
+    # input('hit enter to run SLERP')
     # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
     # slerp inputs: (normal, q0, normal_angle, polar_angle, Ttpee):
-    slerp(normal,robot.joint_values, np.pi/3, np.pi/4, Teetp)
+    # slerp(normal,robot.joint_values, np.pi/3, np.pi/4, Teetp)
     # TODO: follow trajectory with trapezoidal velocity profile
 
     # Stab
@@ -840,16 +888,15 @@ def final_demo():
     # stab(Teetp, Ttpee)
 
     # Parry
-    input('move TA lightsaber, then hit enter to parry')
-    parry(TAcolor,color,detector, robot, kinematics,start_joints=None)
+    # input('move TA lightsaber, then hit enter to parry')
+    # parry(TAcolor,color,detector, robot, kinematics,start_joints=None)
 
     # Flourish
     input('hit enter to run sword flourish')
-    flourish(Ttpee, centroid, normal, vector1, vector2)
+    flourish()
 
 
 with Robot() as robot:
-    print(type(robot))
     detector = LightsaberDetector()
     robot.register_visualizer(detector)
     while True:
