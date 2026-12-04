@@ -739,7 +739,7 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
     end = time.time()
     print(f"computed deceleration phase in {end-start} seconds")
     start = end
-
+    np.savetxt("array_output.txt", traj, delimiter=", ")
     for joints in traj:
         robot.servo_joints(joints)
         time.sleep(timestep)
