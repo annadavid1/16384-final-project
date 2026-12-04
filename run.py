@@ -275,7 +275,7 @@ def ikTip(Ttpee, robot, kinematics, target_pos, target_rot, start_joints=None):
     ee = target @ Ttpee
     ee_pos = ee[:3,3]
     ee_rot = ee[:3,:3]
-    print("ee_pos", ee_pos)
+    #print("ee_pos", ee_pos)
     joints = ik(robot, kinematics, ee_pos, ee_rot, start_joints)
     return joints
 
@@ -649,7 +649,7 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
 
     #stetup variables
     timestep = 0.01
-    maxVel = np.pi/4 #rad/s
+    maxVel = np.pi/8 #rad/s
     avgVel = 2/3 * maxVel
 
     #figure out total change in rotation and print
@@ -676,7 +676,6 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
         rot = quat*p + quat_new*s
         rotMat = quat_to_matrix(rot)
         jointAngles = ikTip(Ttpee, robot, kinematics, p0, rotMat)
-        print(jointAngles)
         traj.append(jointAngles)
 
         currT += timestep
