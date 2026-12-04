@@ -37,6 +37,16 @@ def quat_to_matrix(quat):
                     [2*(x*z-w*y), 2*(y*z + w*x), 1 - 2*(x*2 + y**2)])
     return R
 
+def quat_mult(q1, q2):
+    w1, x1, y1, z1 = q1
+    w2, x2, y2, z2 = q2
+    return np.array([
+        w1*w2 - x1*x2 - y1*y2 - z1*z2,
+        w1*x2 + x1*w2 + y1*z2 - z1*y2,
+        w1*y2 - x1*z2 + y1*w2 + z1*x2,
+        w1*z2 + x1*y2 - y1*x2 + z1*w2,
+    ])
+
 def axis_to_matrix(axis):
     print(axis)
     ez = np.array([0,0,1])
@@ -451,28 +461,26 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
     normal_rot = np.zeros(4)
     normal_rot[0] = np.cos(normal_angle/2)
     normal_rot[1:] = normal * np.sin(normal_angle/2)
-    quat_new = normal_rot * quat
+    quat_new = quat_mult(normal_rot,quat) #implement foil
 
     # TODO: iterate through steps and use ikTip
 
     #implementation from slides
-    cosHalfAngle = quat[1]*quat_new[1] + quat[2]+quat_new[2] + quat[3]*quat_new[3] + quat[4] * quat_new[4]
+    cosHalfAngle = quat[0]*quat_new[0] + quat[1]*quat_new[1] + quat[2]*quat_new[2] + quat[3] * quat_new[3]
     #check cos value, make sure to take shortest path, not longest
     if cosHalfAngle <0:
         quat_new, cosHalfAngle = -quat_new, -cosHalfAngle
-    if cosHalfAngle >= 1:
-        return quat
 
-    halfAngle = np.arccose(cosHalfAngle)
+    halfAngle = np.arccos(cosHalfAngle)
     sinHalfAngle = np.sqrt(1.0 - cosHalfAngle*cosHalfAngle)
 
     #iterate through time steps
-    rots = np.array([])
+    rots = np.zeros((numPoints, 4))
     numPoints = 10
-    for frac in range(0,numPoints):
+    for frac in range(0,numPoints)+1:
         t = trapTime (frac, numPoints)
-        p = np.sin((1-frac) * halfAngle) / sinHalfAngle
-        s = np.sin(frac*halfAngle) / sinHalfAngle
+        p = np.sin((1-t) * halfAngle) / sinHalfAngle
+        s = np.sin(t*halfAngle) / sinHalfAngle
         rot = quat*p + quat_new*s
         rots[frac] = rot
         rotMat = quat_to_matrix(rot)
@@ -486,11 +494,11 @@ def trapTime(currPoint, numPoints):
     pointsRemaining = numPoints - currPoint
 
     if (currPoint < thirdSteps):
-        return (currPoint ^ 2) / (2*thirdSteps * pointsRemaining)
+        return (currPoint** 2) / (2*thirdSteps * pointsRemaining)
     elif(currPoint < numPoints - thirdSteps ):
         return(currPoint - 0.5*thirdSteps) / pointsRemaining
     else:
-        return 1 - (numPoints - currPoint)^2 / (2*thirdSteps*pointsRemaining)
+        return 1 - (numPoints - currPoint)**2 / (2*thirdSteps*pointsRemaining)
 
 def stab():
     # TODO: get current tip z-axis
