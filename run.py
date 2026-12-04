@@ -657,7 +657,7 @@ def stab(Teetp, Ttpee):
     tipz = tip[:3,2]
     tipz = tipz / np.linalg.norm(tipz)
     final = tip[:3,3] + tipz * 150
-    lerp2(Ttpee, joints, final, tip[:3,:3], reverse=False)
+    lerp2(Ttpee, joints, final, tip[:3,:3], reverse=True)
     pass
 
 def parry(TAcolor, color, detector, robot, kinematics, start_joints = None):
