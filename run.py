@@ -1,3 +1,4 @@
+# robot gui: http://<ROBOT_IP>:18333
 from xarm7_lib import Robot, RealXArm7
 from libcapstone import LightsaberDetector
 from robot import Kinematics, XARM7_JOINTS, rot_x, rot_y, rot_z, translation
@@ -32,9 +33,9 @@ def quat_to_matrix(quat):
     y = quat[2]
     z = quat[3]
 
-    R =  np.array([1 - 2*(y**2 + z**2),2*(x*y-w*z) ,2*(x*z+w*y)],
+    R =  np.array([[1 - 2*(y**2 + z**2), 2*(x*y-w*z), 2*(x*z+w*y)],
                     [2*(x*y+w*z), 1 - 2*(x**2+z**2), 2*(y*z - w*z)],
-                    [2*(x*z-w*y), 2*(y*z + w*x), 1 - 2*(x*2 + y**2)])
+                    [2*(x*z-w*y), 2*(y*z + w*x), 1 - 2*(x**2 + y**2)]])
     return R
 
 def quat_mult(q1, q2):
@@ -162,9 +163,11 @@ def tipFrame(color, kinematics):
     #get lightsaber frames
     lsFrames = None
     while lsFrames is None:
-        lsFrames = detector.query(color) * 1000
+        lsFrames = detector.query(color)
         time.sleep(0.1)# prevents camera stall
 
+
+    lsFrames *= 1000
     #use forward kinematics to get end effector frames
     p_ee, rot_ee = fk(robot.joint_values,kinematics)
 
@@ -351,7 +354,7 @@ def lerp2(Ttpee, q0, tip1, tip_rot, reverse=True):
     diff = p1 - p0
 
     timestep = 0.01
-    maxVel = 40 #mm/s
+    maxVel = 60 #mm/s
     avgVel = 2/3 * maxVel
     totalDist = np.linalg.norm(diff)
     direction = diff / totalDist
@@ -431,7 +434,7 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
     robot.set_joint_targets(joints, wait=False)
 
     timestep = 0.01
-    maxVel = 40 #mm/s
+    maxVel = 60 #mm/s
     avgVel = 2/3 * maxVel
     circumference = 2*np.pi*radius
     # direction = diff / totalDist
@@ -628,16 +631,96 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
     sinHalfAngle = np.sqrt(1.0 - cosHalfAngle*cosHalfAngle)
 
     #iterate through time steps
+    numPoints = 10000
     rots = np.zeros((numPoints, 4))
-    numPoints = 10
-    for frac in range(0,numPoints)+1:
-        t = trapTime (frac, numPoints)
+    
+    input('hit enter to start slerp')
+
+    # for frac in range(0,numPoints):
+    #     t = trapTime (frac, numPoints)
+    #     p = np.sin((1-t) * halfAngle) / sinHalfAngle
+    #     s = np.sin(t*halfAngle) / sinHalfAngle
+    #     rot = quat*p + quat_new*s
+    #     rotMat = quat_to_matrix(rot)
+    #     jointAngles = ikTip(Ttpee, robot, kinematics, p0, rotMat)
+    #     robot.servo_joints(jointAngles)
+    #     time.sleep(0.01)
+    
+
+    #stetup variables
+    timestep = 0.01
+    maxVel = np.pi/4 #rad/s
+    avgVel = 2/3 * maxVel
+
+    #figure out total change in rotation and print
+    totalAngle = 2 * np.arccos(np.abs(np.dot(quat, quat_new)))
+    print("totalAngle:", totalAngle)
+    totalTime = totalAngle / avgVel
+    print("total time: ", totalTime)
+
+    #more setup, initialize storage variables
+    thirdTime = totalTime / 3
+    acc = maxVel / thirdTime
+
+    traj = [robot.joint_values] 
+    currT = 0
+
+    start = time.time()
+    while currT < thirdTime:
+        # accelerating
+        dist = 1/2 * acc * currT**2
+        t = dist / totalAngle
+
         p = np.sin((1-t) * halfAngle) / sinHalfAngle
         s = np.sin(t*halfAngle) / sinHalfAngle
         rot = quat*p + quat_new*s
-        rots[frac] = rot
         rotMat = quat_to_matrix(rot)
-        ikTip(Ttpee, robot, kinematics, p0, rotMat)
+        jointAngles = ikTip(Ttpee, robot, kinematics, p0, rotMat)
+        print(jointAngles)
+        traj.append(jointAngles)
+
+        currT += timestep
+
+    end = time.time()
+    print(f"computed acceleration phase in {end-start} seconds")
+    start = end
+    accDist = 1/2 * acc * thirdTime**2
+
+    while currT < 2*thirdTime:
+        # max velocity
+        dist = accDist + (currT - thirdTime) * maxVel
+        t = dist / totalAngle
+        p = np.sin((1-t) * halfAngle) / sinHalfAngle
+        s = np.sin(t*halfAngle) / sinHalfAngle
+        rot = quat*p + quat_new*s
+        jointAngles = ikTip(Ttpee, robot, kinematics, p0, quat_to_matrix(rot))
+        traj.append(jointAngles)
+        currT += timestep
+
+    end = time.time()
+    print(f"computed constant vel phase in {end-start} seconds")
+    start = end
+    constDist = accDist + thirdTime * maxVel
+
+    while currT < totalTime:
+        # decelerating
+        dist = constDist + maxVel * (currT - 2*thirdTime) - 1/2 * acc * (currT - 2*thirdTime)**2
+        t = dist / totalAngle
+        p = np.sin((1-t) * halfAngle) / sinHalfAngle
+        s = np.sin(t*halfAngle) / sinHalfAngle
+        rot = quat*p + quat_new*s           
+        jointAngles = ikTip(Ttpee, robot, kinematics, p0, quat_to_matrix(rot))
+        traj.append(jointAngles)
+        currT += timestep
+
+    end = time.time()
+    print(f"computed deceleration phase in {end-start} seconds")
+    start = end
+
+    for joints in traj:
+        robot.servo_joints(joints)
+        time.sleep(timestep)
+
     return rot
 
 def trapTime(currPoint, numPoints):
@@ -650,6 +733,8 @@ def trapTime(currPoint, numPoints):
         return (currPoint** 2) / (2*thirdSteps * pointsRemaining)
     elif(currPoint < numPoints - thirdSteps ):
         return(currPoint - 0.5*thirdSteps) / pointsRemaining
+    elif (pointsRemaining == 0):
+        return 1
     else:
         return 1 - (numPoints - currPoint)**2 / (2*thirdSteps*pointsRemaining)
 
@@ -705,24 +790,25 @@ def final_demo():
     TAcolor = input('enter TA lightsaber color: ').strip()
     plane, centroid, normal, vector1, vector2 = writePlane(detector, TAcolor) # abigail this function needs to return the plane somehow idk how the plane works
     
-    # Linear interpolation
-    # input('hit enter to run linear interpolation')
-    # target_pos1, target_pos2 = (centroid + 200*vector1), (centroid -200*vector1)
-    # if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
-    #     # normal points out
-    #     target_rot = axis_to_matrix(normal)
-    # else:
-    #     # normal points in
-    #     target_rot = axis_to_matrix(-normal)
-    # joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
-    # robot.set_joint_targets(joints, wait=False)
-    # lerp2(Ttpee, joints, target_pos2, target_rot)
+    #Linear interpolation
+    input('hit enter to run linear interpolation')
+    target_pos1, target_pos2 = (centroid + 200*vector1), (centroid -200*vector1)
+    if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
+        # normal points out    Linear interpolation
+        target_rot = axis_to_matrix(normal)
+    else:
+        # normal points in
+        target_rot = axis_to_matrix(-normal)
+    joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
+    robot.set_joint_targets(joints, wait=False)
+    lerp2(Ttpee, joints, target_pos2, target_rot)
 
     # SLERP
-    # input('hit enter to run SLERP')
-    # # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
-    # trajectory = slerp(robot.get_joint_values, np.pi/3, np.pi/4, Teetp)
-    # # TODO: follow trajectory with trapezoidal velocity profile
+    input('hit enter to run SLERP')
+    # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
+    # slerp inputs: (normal, q0, normal_angle, polar_angle, Ttpee):
+    slerp(normal,robot.joint_values, np.pi/3, np.pi/4, Teetp)
+    # TODO: follow trajectory with trapezoidal velocity profile
 
     # Stab
     # use current position/rotation to start
