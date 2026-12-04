@@ -92,21 +92,29 @@ def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
     curr = start_joints.copy() if start_joints is not None else robot.joint_values
     lr = 0.01
     limits = robot.joint_limits
+    # maxtime = 0
     for i in range(10000):
+        # start = time.time()
         pos, rot = fk(curr, kinematics)
         delta = np.hstack((target_pos - pos, matrix_to_axis_angle(target_rot @ rot.T)))
+        # if i == 1:
+            # print("delta:", delta)
+            # print("pos error:", np.linalg.norm(delta[:3]), "\trot error:", np.linalg.norm(delta[3:]))
         if np.linalg.norm(delta[:3]) < epsilon_pos and np.linalg.norm(delta[3:]) < epsilon_rot:
+            # print("HELP")
             break
         movement, _, _, _ = np.linalg.lstsq(jacobian(curr, kinematics), delta)
         update = movement * lr
         curr += update
-        for i in range(7): # clip at limits
-            curr[i] = np.clip(
-                curr[i],
-                limits[i, 0],
-                limits[i, 1]
+        for j in range(7): # clip at limits
+            curr[j] = np.clip(
+                curr[j],
+                limits[j, 0],
+                limits[j, 1]
             )
-    # print("target:", target_pos)
+        # maxtime = max(maxtime, time.time() - start)
+    print("iters:", i)
+    # print("max iteration time:", maxtime)
     return curr
 
 def run_ik_positions():
@@ -165,9 +173,8 @@ def tipFrame(color, kinematics):
     while lsFrames is None:
         lsFrames = detector.query(color)
         time.sleep(0.1)# prevents camera stall
-
-
     lsFrames *= 1000
+
     #use forward kinematics to get end effector frames
     p_ee, rot_ee = fk(robot.joint_values,kinematics)
 
@@ -416,13 +423,16 @@ def lerp2(Ttpee, q0, tip1, tip_rot, reverse=True):
     return None
 
 def circle(Ttpee, centroid, normal, xaxis, yaxis):
+    centroid[2] = 300
     if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
         # normal points out
-        target_rot = axis_to_matrix(normal)
+        pass
     else:
         # normal points in
-        target_rot = axis_to_matrix(-normal)
-    radius = 50
+        normal = -normal
+    target_rot = axis_to_matrix(normal)
+
+    radius = 15 # mm
     start = centroid + xaxis * radius
     target = np.eye(4)
     target[:3,:3] = target_rot
@@ -431,7 +441,7 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
     ee_pos = ee[:3,3]
     ee_rot = ee[:3,:3]
     joints = ik(robot, kinematics, ee_pos, ee_rot)
-    robot.set_joint_targets(joints, wait=False)
+    robot.set_joint_targets(joints, wait=True)
 
     timestep = 0.01
     maxVel = 60 #mm/s
@@ -443,17 +453,29 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
     print("total time: ", totalTime)
     thirdTime = totalTime / 3
     acc = maxVel / thirdTime
+    print("old centroid:", centroid)
+    hcentroid = np.eye(4)
+    hcentroid[:3, 3] = centroid
+    hcentroid[:3, 0] = xaxis
+    hcentroid[:3, 1] = yaxis
+    hcentroid[:3, 2] = normal
+    hcentroid = hcentroid @ Ttpee
+    centroid = hcentroid[:3, 3]
+    print("new centroid:", centroid)
+    
     traj = [joints] 
     currT = 0
 
     start = time.time()
     while currT < thirdTime:
         # accelerating
+        print(currT / timestep)
         dist = 1/2 * acc * currT**2
         radians = dist / radius
-        x = np.cos(radians)
-        y = np.sin(radians)
+        x = np.cos(radians) * radius
+        y = np.sin(radians) * radius
         p = centroid + x * xaxis + y * yaxis
+        print("p:", p)
         joints = ik(robot, kinematics, p, ee_rot, start_joints=traj[-1])
         traj.append(joints)
         currT += timestep
@@ -467,9 +489,10 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
         # max velocity
         dist = accDist + (currT - thirdTime) * maxVel
         radians = dist / radius
-        x = np.cos(radians)
-        y = np.sin(radians)
+        x = np.cos(radians) * radius
+        y = np.sin(radians) * radius
         p = centroid + x * xaxis + y * yaxis
+        print("p:", p)
         joints = ik(robot, kinematics, p, ee_rot, start_joints=traj[-1])
         traj.append(joints)
         currT += timestep
@@ -483,9 +506,10 @@ def circle(Ttpee, centroid, normal, xaxis, yaxis):
         # decelerating
         dist = constDist + maxVel * (currT - 2*thirdTime) - 1/2 * acc * (currT - 2*thirdTime)**2
         radians = dist / radius
-        x = np.cos(radians)
-        y = np.sin(radians)
+        x = np.cos(radians) * radius
+        y = np.sin(radians) * radius
         p = centroid + x * xaxis + y * yaxis
+        print("p:", p)
         joints = ik(robot, kinematics, p, ee_rot, start_joints=traj[-1])
         traj.append(joints)
         currT += timestep
