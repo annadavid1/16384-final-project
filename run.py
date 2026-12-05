@@ -857,8 +857,10 @@ def final_demo():
     #stab
     input('hit enter to run stab')
     stab(Teetp, Ttpee)
-    input('hit enter to home then run stab again')
-    robot.set_joint_targets(np.array([0,0,0,0,0,0,0]))
+    input('hit enter to free drive to a new pose then run stab again')
+    robot.free_drive()
+    input('hit enter to end free drive')
+    robot.end_free_drive()
     stab(Teetp, Ttpee)
 
     #parry
