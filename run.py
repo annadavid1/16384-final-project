@@ -38,6 +38,29 @@ def quat_to_matrix(quat):
                     [2*(x*z-w*y), 2*(y*z + w*x), 1 - 2*(x**2 + y**2)]])
     return R
 
+def quat_to_axis_angle(quat):
+    w = quat[0]
+    x = quat[1]
+    y = quat[2]
+    z = quat[3]
+
+    theta = 2 * np.arccos(w)
+    t = np.array([ x, y, z]).T
+    r = (1 / np.sqrt(1 - w**2)) * t
+    return r, theta
+
+def axis_angle_to_quat(axis, angle):
+    w = np.cos(angle/2)
+    x = axis[0] * np.sin(angle/2)
+    y = axis[1] * np.sin(angle/2)
+    z = axis[2] * np.sin(angle/2)
+    return np.array([w, x, y, z])
+
+def axis_angle_to_matrix(axis, angle):
+    K = np.array([[0, -axis[2], axis[1]],[axis[2],0, -axis[0]], [-axis[1], axis[0], 0]])
+    R = np.eye(3) + np.sin(angle)*K +((1-np.cos(angle))*(K@K))
+    return R
+
 def quat_mult(q1, q2):
     w1, x1, y1, z1 = q1
     w2, x2, y2, z2 = q2
@@ -107,6 +130,7 @@ def ik(robot, kinematics, target_pos, target_rot, start_joints=None):
                 limits[j, 0],
                 limits[j, 1]
             )
+    print("ik iterations:", i)
     return curr
 
 def run_ik_positions():
@@ -622,17 +646,77 @@ def trapTraj(traj):
         # decreaseVel = maxVel * i * decreaseFactor
     return None
 
-def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
+def slerp(normal, vector1, q0, normal_angle, polar_angle, Ttpee, Teetp, centroid):
     # TODO: get quaternion for current config
+
+    offset_rotation = axis_angle_to_matrix(vector1, np.pi/12)
+    if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
+        # normal points out
+        pass
+    else:
+        # normal points in
+        normal = -normal
+    normal_mat = axis_to_matrix(normal)
+    
+    new_rot = offset_rotation@normal_mat
+
+    print("new rotation, ", new_rot)
+    print("centroid ", centroid)
+    print("offset rotation ", offset_rotation)
+
+    joints = ikTip(Ttpee, robot, kinematics, centroid, new_rot)
+    robot.set_joint_targets(joints, wait=True)
+    q0 = robot.joint_values
     p0, r0 = fk(q0, kinematics)
-    quat = matrix_to_quat(r0)
+    print("p0:", p0)
+    print("r0:", r0) 
+
+    # polar_rotation = axis_angle_to_matrix(vector1, polar_angle)
+    # print(polar_rotation)
+    
+    # new_polar_rot = polar_rotation@normal_mat
+
+    # print("new rotation, ", new_polar_rot)
+    # print("centroid ", centroid)
+
+    ee = np.eye(4)
+    ee[:3,:3] = r0
+    ee[:3,3] = p0
+    tip = ee @ Teetp
+    tipPos = tip[:3,3]
+    tipRot = tip[:3,:3]
+    # tipPos = Teetp[:3,3] + Teetp[:3,:3] @ p0
+    # tipRot = Teetp[:3,:3] @ r0
+
+    print("transformed rot:", Teetp[:3,:3] @ r0)
+    print("transformed pos:", Teetp[:3,3] + Teetp[:3,:3] @ p0)
+
+    #this give tip quaternion 
+    quat = matrix_to_quat(tipRot)
+
+    #different rotation approach
+    # quat_polar = matrix_to_quat(new_polar_rot)
+    # print("polar quat ", quat_polar)
+    # print("quat ", quat)
+    polar_rot = np.zeros(4)
+    polar_rot[0] = np.cos(polar_angle/2)
+    polar_rot[1:] = vector1 * np.sin(polar_angle/2)
+    print("polar quat:", polar_rot)
+    quat_new = quat_mult(polar_rot, quat)
+    print("quat_new:", quat_new)
+
 
     # TODO: get quaternion for final config
-
     normal_rot = np.zeros(4)
     normal_rot[0] = np.cos(normal_angle/2)
     normal_rot[1:] = normal * np.sin(normal_angle/2)
-    quat_new = quat_mult(normal_rot,quat) #implement foil
+    quat_new = quat_mult(normal_rot,quat_new) #implement foil
+
+    # axis1, angle1, = quat_to_axis_angle(quat)
+    # print("axis1:", axis1, "angle1:", angle1)
+
+    # axis2, angle2, = quat_to_axis_angle(quat_new)
+    # print("axis2:", axis2, "angle2:", angle2)
 
     # TODO: iterate through steps and use ikTip
 
@@ -646,21 +730,8 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
     sinHalfAngle = np.sqrt(1.0 - cosHalfAngle*cosHalfAngle)
 
     #iterate through time steps
-    numPoints = 10000
-    rots = np.zeros((numPoints, 4))
-    
-    input('hit enter to start slerp')
-
-    # for frac in range(0,numPoints):
-    #     t = trapTime (frac, numPoints)
-    #     p = np.sin((1-t) * halfAngle) / sinHalfAngle
-    #     s = np.sin(t*halfAngle) / sinHalfAngle
-    #     rot = quat*p + quat_new*s
-    #     rotMat = quat_to_matrix(rot)
-    #     jointAngles = ikTip(Ttpee, robot, kinematics, p0, rotMat)
-    #     robot.servo_joints(jointAngles)
-    #     time.sleep(0.01)
-    
+    # numPoints = 1000
+    # rots = np.zeros((numPoints, 4))
 
     #stetup variables
     timestep = 0.01
@@ -677,7 +748,7 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
     thirdTime = totalTime / 3
     acc = maxVel / thirdTime
 
-    traj = [robot.joint_values] 
+    traj = [q0]
     currT = 0
 
     start = time.time()
@@ -690,7 +761,7 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
         s = np.sin(t*halfAngle) / sinHalfAngle
         rot = quat*p + quat_new*s
         rotMat = quat_to_matrix(rot)
-        jointAngles = ikTip(Ttpee, robot, kinematics, p0, rotMat)
+        jointAngles = ikTip(Ttpee, robot, kinematics, tipPos, rotMat, traj[-1])
         traj.append(jointAngles)
 
         currT += timestep
@@ -704,10 +775,11 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
         # max velocity
         dist = accDist + (currT - thirdTime) * maxVel
         t = dist / totalAngle
+
         p = np.sin((1-t) * halfAngle) / sinHalfAngle
         s = np.sin(t*halfAngle) / sinHalfAngle
         rot = quat*p + quat_new*s
-        jointAngles = ikTip(Ttpee, robot, kinematics, p0, quat_to_matrix(rot))
+        jointAngles = ikTip(Ttpee, robot, kinematics, tipPos, quat_to_matrix(rot), traj[-1])
         traj.append(jointAngles)
         currT += timestep
 
@@ -723,7 +795,7 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
         p = np.sin((1-t) * halfAngle) / sinHalfAngle
         s = np.sin(t*halfAngle) / sinHalfAngle
         rot = quat*p + quat_new*s           
-        jointAngles = ikTip(Ttpee, robot, kinematics, p0, quat_to_matrix(rot))
+        jointAngles = ikTip(Ttpee, robot, kinematics, tipPos, quat_to_matrix(rot), traj[-1])
         traj.append(jointAngles)
         currT += timestep
 
@@ -731,11 +803,16 @@ def slerp(normal, q0, normal_angle, polar_angle, Ttpee):
     print(f"computed deceleration phase in {end-start} seconds")
     start = end
     np.savetxt("array_output.txt", traj, delimiter=", ")
+
+    #move to start location
+    robot.set_joint_targets(traj[0], wait=True)
+
+    input("hit enter to start slerp")
     for joints in traj:
         robot.servo_joints(joints)
         time.sleep(timestep)
 
-    return rot
+    return None
 
 def trapTime(currPoint, numPoints):
     #define boundary points via 1/3rd rule
@@ -769,19 +846,20 @@ def stab(Teetp, Ttpee):
 
 def parry(TAcolor, color, detector, robot, kinematics, start_joints = None):
     # TODO: get pose of TA lightsaber
-    poseTA = poseOfLightsaber(detector, TAcolor) * 1000
-    poseLightsaber = poseOfLightsaber(detector, color) * 1000
-    lightsaberFrames = detector.query(color)
-    # TODO: identify ee position to block using center of TA lightsaber and tip transfrom to move center of our lightsaber to theirs
-    pos, rot = fk(robot.joint_values, kinematics)
-    ee = pos + (poseTA-poseLightsaber)
-    print("pose TA, ", poseTA)
-    print('pose robot ', poseLightsaber)
-    # TODO: run ik to get joint config
-    joints = ik(robot,kinematics, ee, rot, start_joints)
-    print(ee, joints)
-    print(robot.joint_values)
-    robot.set_joint_targets(joints)
+    while True:
+        poseTA = poseOfLightsaber(detector, TAcolor) * 1000
+        poseLightsaber = poseOfLightsaber(detector, color) * 1000
+        lightsaberFrames = detector.query(color)
+        # TODO: identify ee position to block using center of TA lightsaber and tip transfrom to move center of our lightsaber to theirs
+        pos, rot = fk(robot.joint_values, kinematics)
+        ee = pos + (poseTA-poseLightsaber)
+        print("pose TA, ", poseTA)
+        print('pose robot ', poseLightsaber)
+        # TODO: run ik to get joint config
+        joints = ik(robot,kinematics, ee, rot, start_joints)
+        print(ee, joints)
+        print(robot.joint_values)
+        robot.set_joint_targets(joints, wait=False)
 
 def run_trajectory_file(filename):
     timestep = 0.01
@@ -831,6 +909,7 @@ def flourish():
     for joints in traj:
         robot.servo_joints(joints)
         time.sleep(timestep)
+    ikDiff(robot, kinematics, np.array([0,0,0,0,0,np.pi/3]))
     return
     # centroid = np.array([700, 0, 100])
     # xaxis = np.array([0,1,0])
@@ -843,6 +922,39 @@ def flourish():
     #     circle(file, Ttpee, centroid, normal, xaxis, yaxis, 75, False, True)
     #     centroid[2] = 350
     #     circle(file, Ttpee, centroid, normal, xaxis, yaxis, 50, False)
+
+
+def interp():
+        # Get tip transform
+    color = input('enter robot lightsaber color: ').strip()
+    Teetp = tipFrame(color, kinematics)
+    Ttpee = np.linalg.inv(Teetp)
+    print("Ttpee", Ttpee)
+        # get plane
+    TAcolor = input('enter TA lightsaber color: ').strip()
+    plane, centroid, normal, vector1, vector2 = writePlane(detector, TAcolor) # abigail this function needs to return the plane somehow idk how the plane works
+     #Linear interpolation
+    input('hit enter to run linear interpolation')
+    target_pos1, target_pos2 = (centroid + 200*vector1), (centroid -200*vector1)
+    if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
+        # normal points out    Linear interpolation
+        target_rot = axis_to_matrix(normal)
+    else:
+        # normal points in
+        target_rot = axis_to_matrix(-normal)
+    joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
+    robot.set_joint_targets(joints, wait=False)
+    
+    lerp2(Ttpee, joints, target_pos2, target_rot)
+
+    # SLERP
+    input('hit enter to run SLERP')
+    # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
+    # slerp inputs: (normal, q0, normal_angle, polar_angle, Ttpee):
+    
+    slerp(normal,vector1, robot.joint_values, np.pi/3, np.pi/4, Ttpee, Teetp, centroid)
+    # TODO: follow trajectory with trapezoidal velocity profile
+
 
 def final_demo():
     # pick up lightsaber
@@ -858,8 +970,8 @@ def final_demo():
     print("Ttpee", Ttpee)
 
     # get plane
-    # TAcolor = input('enter TA lightsaber color: ').strip()
-    # plane, centroid, normal, vector1, vector2 = writePlane(detector, TAcolor) # abigail this function needs to return the plane somehow idk how the plane works
+    TAcolor = input('enter TA lightsaber color: ').strip()
+    plane, centroid, normal, vector1, vector2 = writePlane(detector, TAcolor) # abigail this function needs to return the plane somehow idk how the plane works
     
     #Linear interpolation
     # input('hit enter to run linear interpolation')
@@ -877,8 +989,8 @@ def final_demo():
     # SLERP
     # input('hit enter to run SLERP')
     # TODO: use current position (already on plane) but rotate a bit (pi/12?) for point 1
-    # slerp inputs: (normal, q0, normal_angle, polar_angle, Ttpee):
-    # slerp(normal,robot.joint_values, np.pi/3, np.pi/4, Teetp)
+    # slerp inputs: (normal, q0, normal_angle, other thing, Ttpee):
+    # slerp(normal,robot.joint_values, np.pi/4, Ttpee, Teetp)
     # TODO: follow trajectory with trapezoidal velocity profile
 
     # Stab
@@ -887,8 +999,8 @@ def final_demo():
     # stab(Teetp, Ttpee)
 
     # Parry
-    # input('move TA lightsaber, then hit enter to parry')
-    # parry(TAcolor,color,detector, robot, kinematics,start_joints=None)
+    input('move TA lightsaber, then hit enter to parry')
+    parry(TAcolor,color,detector, robot, kinematics,start_joints=None)
 
     # Flourish
     input('hit enter to run sword flourish')
@@ -907,7 +1019,8 @@ with Robot() as robot:
         "    'ik': run ik positions\n" \
         "    'tip': run tip movements\n" \
         "    'plane': run write plane\n" \
-        "    'final': run the final demo sequence\n"
+        "    'final': run the final demo sequence\n "\
+        "    'interp': run lerp and slerp\n" \
         "MODE: ").strip()
         if mode == 'plane':
             color = input('enter lightsaber color: ').strip()
@@ -928,6 +1041,8 @@ with Robot() as robot:
             grasp_lightsaber()
         elif mode == "final":
             final_demo()
+        elif mode == "interp":
+            interp()
         else:
             print("No valid mode selected. Exiting")
             break
