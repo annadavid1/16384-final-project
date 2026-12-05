@@ -796,7 +796,7 @@ def run_trajectory_file(filename):
 
 def flourish():
     # TODO
-    # run_trajectory_file("snowman.txt")
+    run_trajectory_file("snowman.txt")
     timestep = 0.01
     maxVel = np.pi/4 # rad/s
     pos, rot = fk(robot.joint_values, kinematics)
@@ -921,8 +921,10 @@ def final_demo():
     Teetp = tipFrame(color, kinematics)
     Ttpee = np.linalg.inv(Teetp)
     print("Ttpee", Ttpee)
-    # draw line
+    # draw plane
     TAcolor = input('enter TA lightsaber color: ').strip()
+    writePlane(detector, TAcolor)
+
     input("hit enter to draw a line")
     drawLineForFinal(TAcolor, Ttpee)
     input("hit enter to draw another line")
