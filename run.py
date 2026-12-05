@@ -874,7 +874,7 @@ def run_trajectory_file(filename):
 
 def flourish():
     # TODO
-    # run_trajectory_file("snowman.txt")
+    run_trajectory_file("snowman.txt")
     timestep = 0.01
     maxVel = np.pi/4 # rad/s
     pos, rot = fk(robot.joint_values, kinematics)
@@ -958,16 +958,16 @@ def interp():
 
 def final_demo():
     # pick up lightsaber
-    if input("Type 'g' to grasp, enter if already grasped ") == 'g':
-        grasp_lightsaber()
-    else:
-        robot.grip(0)
+   # if input("Type 'g' to grasp, enter if already grasped ") == 'g':
+   #     grasp_lightsaber()
+    #else:
+     #   robot.grip(0)
 
     # Get tip transform
-    color = input('enter robot lightsaber color: ').strip()
-    Teetp = tipFrame(color, kinematics)
-    Ttpee = np.linalg.inv(Teetp)
-    print("Ttpee", Ttpee)
+    #color = input('enter robot lightsaber color: ').strip()
+   # Teetp = tipFrame(color, kinematics)
+   # Ttpee = np.linalg.inv(Teetp)
+   # print("Ttpee", Ttpee)
 
     # get plane
     TAcolor = input('enter TA lightsaber color: ').strip()
@@ -999,9 +999,61 @@ def final_demo():
     # stab(Teetp, Ttpee)
 
     # Parry
+    # input('move TA lightsaber, then hit enter to parry')
+    # parry(TAcolor,color,detector, robot, kinematics,start_joints=None)
+
+    # Flourish
+   # input('hit enter to run sword flourish')
+   # flourish()
+
+def drawLineForFinal(TAcolor, Ttpee):
+    plane, centroid, normal, vector1, vector2 = writePlane(detector, TAcolor) # abigail this function needs to return the plane somehow idk how the plane works
+    #Linear interpolation
+    input('hit enter to run linear interpolation')
+    target_pos1, target_pos2 = (centroid + 200*vector1), (centroid -200*vector1)
+    if np.linalg.norm(centroid) < np.linalg.norm(centroid + normal):
+    # normal points out    Linear interpolation
+        target_rot = axis_to_matrix(normal)
+    else:
+    #     # normal points in
+        target_rot = axis_to_matrix(-normal)
+    joints = ikTip(Ttpee, robot, kinematics, target_pos1, target_rot, start_joints=None)
+    robot.set_joint_targets(joints, wait=False)
+    lerp2(Ttpee, joints, target_pos2, target_rot)
+
+def final_demo():
+    # pick up lightsaber
+    if input("Type 'g' to grasp, enter if already grasped ") == 'g':
+        grasp_lightsaber()
+    else:
+        robot.grip(0)
+
+    # Get tip transform
+    color = input('enter robot lightsaber color: ').strip()
+    Teetp = tipFrame(color, kinematics)
+    Ttpee = np.linalg.inv(Teetp)
+    print("Ttpee", Ttpee)
+    # draw plane
+    TAcolor = input('enter TA lightsaber color: ').strip()
+    writePlane(detector, TAcolor)
+
+    input("hit enter to draw a line")
+    drawLineForFinal(TAcolor, Ttpee)
+    input("hit enter to draw another line")
+    drawLineForFinal(TAcolor, Ttpee)
+
+    #slerp
+    input('hit enter to run SLERP')
+
+    #stab
+    input('hit enter to run stab')
+    input('hit enter to run stab again')
+
+    #parry
     input('move TA lightsaber, then hit enter to parry')
     parry(TAcolor,color,detector, robot, kinematics,start_joints=None)
-
+    input('move TA lightsaber again, then hit enter to parry')
+    parry(TAcolor,color,detector, robot, kinematics,start_joints=None)
     # Flourish
     input('hit enter to run sword flourish')
     flourish()
